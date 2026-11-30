@@ -17,6 +17,7 @@
         ];
         thoughtfull = {
           binaryCache.awsCredentialsFile = ./buna/secrets/nix-cache-credentials.age;
+          binaryCache.r2.credentialsFile = ./buna/secrets/nix-cache-r2-credentials.age;
           caddy = {
             email = "technosophist@thoughtfull.systems";
             proxies = {
