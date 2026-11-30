@@ -4,6 +4,7 @@ let
   inherit (lib)
     mkIf
     mkOption
+    optionalString
     types
     ;
   useR2 = cfg.r2.credentialsFile != null;
@@ -21,7 +22,7 @@ in
     nix.settings = {
       extra-substituters = [
         # S3 stores default to priority 0, ahead of cache.nixos.org (40).
-        "s3://${cfg.store.bucket}?${lib.optionalString useR2 "endpoint=${cfg.store.endpoint}&"}region=${cfg.store.region}&priority=50"
+        "s3://${cfg.store.bucket}?${optionalString useR2 "endpoint=${cfg.store.endpoint}&"}region=${cfg.store.region}&priority=50"
       ];
       extra-trusted-public-keys = [ cfg.publicKey ];
     };
@@ -94,7 +95,7 @@ in
     };
     r2 = {
       bucket = mkOption {
-        default = "thoughtfull-nix-cache";
+        default = "thoughtfull-nix-cache-r2";
         description = "Name of the Cloudflare R2 bucket holding the cache.";
         type = types.str;
       };

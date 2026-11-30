@@ -116,7 +116,7 @@ let
     builtins.filter (p: (p.name or "") == "system-pull") r2.config.environment.systemPackages
   );
   r2Script = builtins.readFile "${r2Pkg}/bin/system-pull";
-  r2Substituter = "s3://thoughtfull-nix-cache?endpoint=${r2Endpoint}&region=auto&priority=50";
+  r2Substituter = "s3://thoughtfull-nix-cache-r2?endpoint=${r2Endpoint}&region=auto&priority=50";
   s3Substituters =
     cfg: lib.filter (lib.hasPrefix "s3://") (cfg.nix.settings.extra-substituters or [ ]);
   # Strip comment lines so checks aren't fooled by prose (mirrors the original
@@ -242,7 +242,7 @@ let
     {
       name = "R2 host: bucket, region, endpoint, and R2 credentials path are baked into the script";
       ok =
-        lib.hasInfix ''bucket="thoughtfull-nix-cache"'' r2Script
+        lib.hasInfix ''bucket="thoughtfull-nix-cache-r2"'' r2Script
         && lib.hasInfix ''region="auto"'' r2Script
         && lib.hasInfix ''endpoint="${r2Endpoint}"'' r2Script
         && lib.hasInfix ''creds_file="/run/agenix/nix-cache-r2-credentials"'' r2Script;

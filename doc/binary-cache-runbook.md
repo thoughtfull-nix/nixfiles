@@ -105,12 +105,17 @@ the dev shell.
    }
    ```
 
-   Restrict `NixCacheWriter` to `main`:
+   Restrict `NixCacheWriter` to `main`. Jobs that use the
+   `nix-cache-writer` environment (section 15) present the environment
+   subject instead of the branch; that environment only deploys from `main`:
    ```json
    "Condition": {
      "StringEquals": {
        "token.actions.githubusercontent.com:aud": "sts.amazonaws.com",
-       "token.actions.githubusercontent.com:sub": "repo:thoughtfull-nix/nixfiles:ref:refs/heads/main"
+       "token.actions.githubusercontent.com:sub": [
+         "repo:thoughtfull-nix/nixfiles:ref:refs/heads/main",
+         "repo:thoughtfull-nix/nixfiles:environment:nix-cache-writer"
+       ]
      }
    }
    ```
@@ -295,8 +300,10 @@ For `Not authorized to perform sts:AssumeRoleWithWebIdentity`:
    `https://token.actions.githubusercontent.com` with audience
    `sts.amazonaws.com`.
 2. Confirm the role trust policy's `sub` matches the workflow context:
-   `repo:thoughtfull-nix/nixfiles:ref:refs/heads/main` for main or
-   `repo:thoughtfull-nix/nixfiles:pull_request` for a PR.
+   `repo:thoughtfull-nix/nixfiles:ref:refs/heads/main` for main,
+   `repo:thoughtfull-nix/nixfiles:environment:nix-cache-writer` for a job
+   using that environment, or `repo:thoughtfull-nix/nixfiles:pull_request`
+   for a PR.
 3. Confirm the job grants `id-token: write` and `contents: read`.
 4. Confirm `role-to-assume` names the correct reader or writer role.
 5. Confirm `$HOME/.aws/credentials` and
@@ -492,7 +499,10 @@ again.
 
 One-time setup, in the Cloudflare dashboard:
 
-1. Create an R2 bucket named `thoughtfull-nix-cache`.
+1. Create an R2 bucket named `thoughtfull-nix-cache-r2`. It must not share the
+   S3 bucket's name: Nix's local narinfo cache identifies a cache by `s3://`
+   plus the bucket name, ignoring `endpoint`, so same-named caches would answer
+   for each other.
 2. Create R2 API tokens scoped to that bucket alone:
    - `nix-cache-writer`: Object Read & Write, for CI pushes from `main`.
    - `nix-cache-reader`: Object Read only, for pull request and Pages builds.
@@ -503,7 +513,10 @@ One-time setup, in the Cloudflare dashboard:
    `R2_CACHE_WRITER_ACCESS_KEY_ID` and `R2_CACHE_WRITER_SECRET_ACCESS_KEY`
    secrets. Add the reader token as repository secrets
    `R2_CACHE_READER_ACCESS_KEY_ID` and `R2_CACHE_READER_SECRET_ACCESS_KEY`.
-4. Run `build-and-push.yml` once and confirm it uploaded to R2.
+4. A job that uses an environment presents a different OIDC subject, so add
+   `repo:thoughtfull-nix/nixfiles:environment:nix-cache-writer` to the
+   `NixCacheWriter` trust policy (section 1, step 6) before merging.
+5. Run `build-and-push.yml` once and confirm it uploaded to R2.
 
 Then, per host:
 
