@@ -20,7 +20,7 @@ let
   # runs with no arguments.
   system-pull = pkgs.thoughtfull.system-pull.override {
     inherit (binaryCache.store) bucket endpoint region;
-    inherit (cfg) gcDeleteOlderThan;
+    inherit (cfg) gcDeleteOlderThan gcKeepGenerations;
     credentialsFile = binaryCache.store.credentialsPath;
   };
 in
@@ -153,8 +153,9 @@ in
       default = "14d";
       description = ''
         `nix-collect-garbage --delete-older-than` window, run after every
-        successful switch. With the default daily pull this keeps roughly
-        14 generations available for rollback before reclaiming their space.
+        successful switch when `gcKeepGenerations` is null. With the default
+        daily pull this keeps roughly 14 generations available for rollback
+        before reclaiming their space.
 
         GC runs synchronously at the end of the `system-pull` script itself
         rather than via `nix.gc.automatic`'s independent timer, so no GC run
@@ -163,6 +164,15 @@ in
         proven it activates.
       '';
       type = types.str;
+    };
+    gcKeepGenerations = mkOption {
+      default = null;
+      type = types.nullOr types.ints.positive;
+      description = ''
+        Number of system generations to keep after a successful switch,
+        including the current generation. When set, this takes precedence over
+        `gcDeleteOlderThan` and limits pruning to the system profile.
+      '';
     };
   };
 }

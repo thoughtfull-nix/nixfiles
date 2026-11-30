@@ -14,6 +14,7 @@ makeOverridable
       dotenvy,
       endpoint,
       gcDeleteOlderThan,
+      gcKeepGenerations,
       hostname-debian,
       jq,
       nix,
@@ -30,6 +31,7 @@ makeOverridable
         inherit endpoint;
         endpoint_url_option = optionalString (endpoint != "") "--endpoint-url https://${endpoint}";
         gc_delete_older_than = gcDeleteOlderThan;
+        gc_keep_generations = optionalString (gcKeepGenerations != null) (toString gcKeepGenerations);
         hostname = "${hostname-debian}/bin/hostname";
         jq = "${jq}/bin/jq";
         nix_collect_garbage = "${nix}/bin/nix-collect-garbage";
@@ -57,5 +59,6 @@ makeOverridable
     # Empty for AWS S3; the host name of an S3-compatible service otherwise.
     endpoint = "";
     gcDeleteOlderThan = "14d";
+    gcKeepGenerations = null;
     region = "us-east-1";
   }

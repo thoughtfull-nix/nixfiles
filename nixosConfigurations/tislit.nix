@@ -52,6 +52,7 @@
             enable = true;
             poeHat.enable = true;
           };
+          systemPull.gcKeepGenerations = 2;
           tunnels.buna = {
             host = "buna.thoughtfull.systems";
             identity = config.age.secrets.buna-tunnel-key.path;

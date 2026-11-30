@@ -35,6 +35,7 @@
             };
           };
           ec2.enable = true;
+          systemPull.gcKeepGenerations = 2;
           user = {
             name = "technosophist";
             extraGroups = [ "wheel" ];

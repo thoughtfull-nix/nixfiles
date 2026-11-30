@@ -96,6 +96,13 @@ let
       thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
     }
   );
+  countRetention = mkEval (
+    { pkgs, ... }:
+    {
+      thoughtfull.systemPull.gcKeepGenerations = 2;
+      thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
+    }
+  );
 
   headlessUnit = headless.config.systemd.services.system-pull;
   headlessTimer = headless.config.systemd.timers.system-pull.timerConfig;
@@ -112,6 +119,12 @@ let
     ) customRetention.config.environment.systemPackages
   );
   customRetentionScript = builtins.readFile "${customRetentionPkg}/bin/system-pull";
+  countRetentionPkg = lib.head (
+    builtins.filter (
+      p: (p.name or "") == "system-pull"
+    ) countRetention.config.environment.systemPackages
+  );
+  countRetentionScript = builtins.readFile "${countRetentionPkg}/bin/system-pull";
   r2Pkg = lib.head (
     builtins.filter (p: (p.name or "") == "system-pull") r2.config.environment.systemPackages
   );
@@ -271,7 +284,10 @@ let
     }
     {
       name = "collects garbage after a switch, with the default 14-day retention window";
-      ok = lib.hasInfix "nix-collect-garbage" gcLine && lib.hasInfix "--delete-older-than 14d" gcLine;
+      ok =
+        lib.hasInfix ''gc_keep_generations=""'' code
+        && lib.hasInfix "nix-collect-garbage" gcLine
+        && lib.hasInfix "--delete-older-than 14d" gcLine;
     }
     {
       # GC must run only after switch-to-configuration has succeeded: deleting
@@ -290,6 +306,12 @@ let
     {
       name = "gcDeleteOlderThan is overridable per host";
       ok = lib.hasInfix "--delete-older-than 30d" customRetentionScript;
+    }
+    {
+      name = "gcKeepGenerations sets the system profile retention count";
+      ok =
+        lib.hasInfix ''gc_keep_generations="2"'' countRetentionScript
+        && lib.hasInfix ''-p /nix/var/nix/profiles/system --delete-generations "+''${gc_keep_generations}"'' countRetentionScript;
     }
     {
       # nix-collect-garbage never touches boot loader entries, and a second
