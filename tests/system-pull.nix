@@ -61,6 +61,33 @@ let
       thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
     }
   );
+  # Mid-migration host: R2 credentials committed alongside the old S3 ones.
+  # R2 replaces S3 on this host rather than running beside it, because Nix's
+  # AWS credential chain prefers environment variables over a named profile, so
+  # the daemon can only hold one cache's keys at a time.
+  r2Endpoint = "0123abcd.r2.cloudflarestorage.com";
+  r2 = mkEval (
+    { pkgs, ... }:
+    {
+      thoughtfull.binaryCache = {
+        awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
+        r2 = {
+          credentialsFile = pkgs.writeText "fake-r2-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
+          endpoint = r2Endpoint;
+        };
+      };
+    }
+  );
+  # Host with only R2 credentials (after the S3 ones are dropped).
+  r2Only = mkEval (
+    { pkgs, ... }:
+    {
+      thoughtfull.binaryCache.r2 = {
+        credentialsFile = pkgs.writeText "fake-r2-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
+        endpoint = r2Endpoint;
+      };
+    }
+  );
   # Host overriding the default GC retention window.
   customRetention = mkEval (
     { pkgs, ... }:
@@ -85,6 +112,13 @@ let
     ) customRetention.config.environment.systemPackages
   );
   customRetentionScript = builtins.readFile "${customRetentionPkg}/bin/system-pull";
+  r2Pkg = lib.head (
+    builtins.filter (p: (p.name or "") == "system-pull") r2.config.environment.systemPackages
+  );
+  r2Script = builtins.readFile "${r2Pkg}/bin/system-pull";
+  r2Substituter = "s3://thoughtfull-nix-cache-r2?endpoint=${r2Endpoint}&region=auto&priority=50";
+  s3Substituters =
+    cfg: lib.filter (lib.hasPrefix "s3://") (cfg.nix.settings.extra-substituters or [ ]);
   # Strip comment lines so checks aren't fooled by prose (mirrors the original
   # VM test, which stripped comments from the same generated script).
   code = lib.concatStringsSep "\n" (
@@ -180,6 +214,47 @@ let
         && lib.any (
           k: lib.hasPrefix "nix-cache.thoughtfull.systems-1:" k
         ) headless.config.nix.settings.extra-trusted-public-keys;
+    }
+    {
+      name = "S3 host: pointer is fetched from AWS S3, not a custom endpoint";
+      ok = !(lib.hasInfix "--endpoint-url" code);
+    }
+    {
+      name = "S3 host: nix-daemon gets the S3 credentials";
+      ok =
+        headless.config.systemd.services.nix-daemon.serviceConfig.EnvironmentFile
+        == "/run/agenix/nix-cache-credentials";
+    }
+    {
+      name = "R2 host: R2 is the only s3:// substituter, ranked after cache.nixos.org";
+      ok = s3Substituters r2.config == [ r2Substituter ];
+    }
+    {
+      name = "R2 host: nix-daemon gets the R2 credentials, not the S3 ones";
+      ok =
+        r2.config.systemd.services.nix-daemon.serviceConfig.EnvironmentFile
+        == "/run/agenix/nix-cache-r2-credentials";
+    }
+    {
+      name = "R2 host: R2 credentials secret is declared";
+      ok = r2.config.age.secrets ? nix-cache-r2-credentials;
+    }
+    {
+      name = "R2 host: bucket, region, endpoint, and R2 credentials path are baked into the script";
+      ok =
+        lib.hasInfix ''bucket="thoughtfull-nix-cache-r2"'' r2Script
+        && lib.hasInfix ''region="auto"'' r2Script
+        && lib.hasInfix ''endpoint="${r2Endpoint}"'' r2Script
+        && lib.hasInfix ''creds_file="/run/agenix/nix-cache-r2-credentials"'' r2Script;
+    }
+    {
+      name = "R2 host: pointer is fetched from the R2 endpoint";
+      ok = lib.hasInfix "--endpoint-url" r2Script;
+    }
+    {
+      name = "R2-only host: system-pull is enabled and R2 is the substituter";
+      ok =
+        r2Only.config.systemd.timers ? system-pull && s3Substituters r2Only.config == [ r2Substituter ];
     }
     {
       name = "no credentials: no system-pull timer or service";

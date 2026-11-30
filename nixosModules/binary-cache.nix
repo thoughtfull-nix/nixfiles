@@ -4,25 +4,35 @@ let
   inherit (lib)
     mkIf
     mkOption
+    optionalString
     types
     ;
-  hasCredentials = cfg.awsCredentialsFile != null;
+  useR2 = cfg.r2.credentialsFile != null;
+  hasCredentials = useR2 || cfg.awsCredentialsFile != null;
+  # Nix's AWS credential chain prefers environment variables over a named
+  # profile, so the daemon can only hold one cache's keys: R2 replaces S3.
+  secretName = if useR2 then "nix-cache-r2-credentials" else "nix-cache-credentials";
 in
 {
   config = mkIf (cfg.enable && hasCredentials) {
-    age.secrets.nix-cache-credentials = {
-      file = cfg.awsCredentialsFile;
+    age.secrets.${secretName} = {
+      file = if useR2 then cfg.r2.credentialsFile else cfg.awsCredentialsFile;
       mode = "0440";
     };
     nix.settings = {
       extra-substituters = [
         # S3 stores default to priority 0, ahead of cache.nixos.org (40).
-        "s3://${cfg.bucket}?region=${cfg.region}&priority=50"
+        "s3://${cfg.store.bucket}?${optionalString useR2 "endpoint=${cfg.store.endpoint}&"}region=${cfg.store.region}&priority=50"
       ];
       extra-trusted-public-keys = [ cfg.publicKey ];
     };
-    systemd.services.nix-daemon.serviceConfig.EnvironmentFile =
-      config.age.secrets.nix-cache-credentials.path;
+    systemd.services.nix-daemon.serviceConfig.EnvironmentFile = cfg.store.credentialsPath;
+    thoughtfull.binaryCache.store = {
+      bucket = if useR2 then cfg.r2.bucket else cfg.bucket;
+      credentialsPath = config.age.secrets.${secretName}.path;
+      endpoint = if useR2 then cfg.r2.endpoint else "";
+      region = if useR2 then "auto" else cfg.region;
+    };
   };
 
   options.thoughtfull.binaryCache = {
@@ -45,6 +55,8 @@ in
         Set this once the operator has generated a `<host>` IAM
         access key for this host and run `nixfiles secret encrypt <host>
         nix-cache-credentials`.
+
+        Ignored when `r2.credentialsFile` is set.
       '';
       type = types.nullOr types.path;
     };
@@ -58,9 +70,9 @@ in
       description = ''
         Enable the binary cache as an S3 substituter on this host.
 
-        Has no effect unless `awsCredentialsFile` is also set. Disable on
-        installer/bootstrap images that don't yet have a committed
-        credentials file.
+        Has no effect unless `awsCredentialsFile` or `r2.credentialsFile` is
+        also set. Disable on installer/bootstrap images that don't yet have a
+        committed credentials file.
       '';
       type = types.bool;
     };
@@ -81,10 +93,55 @@ in
       '';
       type = types.str;
     };
+    r2 = {
+      bucket = mkOption {
+        default = "thoughtfull-nix-cache-r2";
+        description = "Name of the Cloudflare R2 bucket holding the cache.";
+        type = types.str;
+      };
+      credentialsFile = mkOption {
+        default = null;
+        description = ''
+          Path to an age-encrypted file in `EnvironmentFile` format
+          containing this host's own read-only R2 API token, as S3
+          credentials:
+
+          ```
+          AWS_ACCESS_KEY_ID=...
+          AWS_SECRET_ACCESS_KEY=...
+          ```
+
+          Typically `./<host>/secrets/nix-cache-r2-credentials.age`. When
+          set, the host uses the R2 cache instead of the S3 one.
+        '';
+        type = types.nullOr types.path;
+      };
+      endpoint = mkOption {
+        default = "b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com";
+        description = "S3 API endpoint (host name) of the Cloudflare account holding the R2 bucket.";
+        type = types.str;
+      };
+    };
     region = mkOption {
       default = "us-east-1";
       description = "AWS region containing the cache bucket.";
       type = types.str;
+    };
+    store = mkOption {
+      description = "The cache this host uses: R2 if configured, otherwise S3.";
+      internal = true;
+      readOnly = true;
+      type = types.submodule {
+        options = {
+          bucket = mkOption { type = types.str; };
+          credentialsPath = mkOption { type = types.str; };
+          endpoint = mkOption {
+            description = "Custom S3 endpoint host name, or empty for AWS S3.";
+            type = types.str;
+          };
+          region = mkOption { type = types.str; };
+        };
+      };
     };
   };
 }

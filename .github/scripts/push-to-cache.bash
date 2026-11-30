@@ -5,6 +5,7 @@ set -euo pipefail
 #
 # Sign and upload the closures of STORE-PATHs to the S3 binary cache at
 # CACHE-URI, skipping paths that cache.nixos.org or the cache already serve.
+# CACHE-URI's endpoint, region, and profile parameters also apply to the upload.
 #
 # A binary cache refuses a path whose references it doesn't hold, so `nix copy`
 # can't upload a partial closure directly. Instead the missing paths are copied
@@ -16,6 +17,16 @@ secret_key=$2
 shift 2
 upstream=https://cache.nixos.org
 bucket=${cache%%\?*}
+aws_args=(--only-show-errors)
+if [[ $cache =~ [?\&]endpoint=([^\&]+) ]]; then
+  aws_args+=(--endpoint-url "https://${BASH_REMATCH[1]}")
+fi
+if [[ $cache =~ [?\&]region=([^\&]+) ]]; then
+  aws_args+=(--region "${BASH_REMATCH[1]}")
+fi
+if [[ $cache =~ [?\&]profile=([^\&]+) ]]; then
+  aws_args+=(--profile "${BASH_REMATCH[1]}")
+fi
 
 staging=$(mktemp -d)
 trap 'rm -rf "$staging"' EXIT
@@ -65,5 +76,5 @@ fi
 rm -f "$staging/cache/nix-cache-info"
 
 # NARs first, so no uploaded narinfo ever points at a missing NAR.
-aws s3 cp --recursive --only-show-errors "$staging/cache/nar" "$bucket/nar"
-aws s3 cp --recursive --only-show-errors "$staging/cache" "$bucket" --exclude 'nar/*'
+aws s3 cp --recursive "${aws_args[@]}" "$staging/cache/nar" "$bucket/nar"
+aws s3 cp --recursive "${aws_args[@]}" "$staging/cache" "$bucket" --exclude 'nar/*'

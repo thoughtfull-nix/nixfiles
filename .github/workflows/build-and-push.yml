@@ -27,6 +27,8 @@ jobs:
           - runner: ubuntu-24.04-arm
             hosts: buna tislit
     runs-on: ${{ matrix.runner }}
+    # Holds the R2 writer token; its deployment branch policy allows only main.
+    environment: nix-cache-writer
     permissions:
       contents: read
       id-token: write
@@ -48,7 +50,7 @@ jobs:
             trusted-users = root runner
             access-tokens = github.com=${{ secrets.KRYPTONIX_ACCESS_TOKEN }}
             experimental-features = nix-command flakes
-            extra-substituters = s3://thoughtfull-nix-cache?region=us-east-1&priority=50 https://cache.numtide.com https://devenv.cachix.org
+            extra-substituters = s3://thoughtfull-nix-cache-r2?endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com&region=auto&profile=r2&priority=50 s3://thoughtfull-nix-cache?region=us-east-1&priority=55 https://cache.numtide.com https://devenv.cachix.org
             extra-trusted-public-keys = nix-cache.thoughtfull.systems-1:kN4M+h0QLcDpQksBsFNtE9t6+bLa/s4axEWYpDmz2ag= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g= devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=
       - name: Configure Nix daemon AWS credentials
         if: matrix.runner != 'ubuntu-24.04-arm'
@@ -56,6 +58,8 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::481411455398:role/NixCacheWriter
           role-duration-seconds: 7200
+          r2-access-key-id: ${{ secrets.R2_CACHE_WRITER_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_CACHE_WRITER_SECRET_ACCESS_KEY }}
       - name: Configure Nix daemon AWS credentials (arm)
         # The arm runner is slower, so give its assumed role's credentials
         # longer to live than the default before they expire mid-build.
@@ -64,6 +68,8 @@ jobs:
         with:
           role-to-assume: arn:aws:iam::481411455398:role/NixCacheWriter
           role-duration-seconds: 10800
+          r2-access-key-id: ${{ secrets.R2_CACHE_WRITER_ACCESS_KEY_ID }}
+          r2-secret-access-key: ${{ secrets.R2_CACHE_WRITER_SECRET_ACCESS_KEY }}
       - name: Build system closures and Zibaldone dependencies
         run: |
           set -euo pipefail
@@ -113,19 +119,34 @@ jobs:
               ".#nixosConfigurations.$host.config.system.build.toplevel")
           done
           mapfile -t build_paths <"$RUNNER_TEMP/nix-build-paths"
-          .github/scripts/push-to-cache.bash \
-            "s3://thoughtfull-nix-cache?region=us-east-1" /tmp/sign.key "${build_paths[@]}"
-          for host in "${hosts[@]}"; do
-            jq -n \
-              --arg p "${outs[$host]}" \
-              --arg r "${{ github.sha }}" \
-              --arg t "$(date -u +%FT%TZ)" \
-              '{storePath:$p, gitRev:$r, builtAt:$t}' \
-              >latest.json
-            aws s3 cp latest.json \
-              "s3://thoughtfull-nix-cache/hosts/$host/latest.json" \
-              --cache-control "no-cache"
-          done
+          r2_endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com
+          # Push the closures, then publish each host's pointer to that cache.
+          # Errors are returned explicitly: `set -e` is off inside `if !` below.
+          publish() {
+            local cache=$1 bucket=${1%%\?*} host
+            shift
+            .github/scripts/push-to-cache.bash "$cache" /tmp/sign.key "${build_paths[@]}" ||
+              return
+            for host in "${hosts[@]}"; do
+              jq -n \
+                --arg p "${outs[$host]}" \
+                --arg r "${{ github.sha }}" \
+                --arg t "$(date -u +%FT%TZ)" \
+                '{storePath:$p, gitRev:$r, builtAt:$t}' \
+                >latest.json || return
+              aws s3 cp latest.json "$bucket/hosts/$host/latest.json" \
+                --cache-control "no-cache" "$@" || return
+            done
+          }
+          # Both caches until every host has moved to R2. S3 goes first, and an
+          # R2 failure fails the job without stopping S3 hosts' updates.
+          publish "s3://thoughtfull-nix-cache?region=us-east-1"
+          if ! publish \
+            "s3://thoughtfull-nix-cache-r2?endpoint=$r2_endpoint&region=auto&profile=r2" \
+            --profile r2 --region auto --endpoint-url "https://$r2_endpoint"; then
+            echo "::error::Publishing to the R2 cache failed"
+            exit 1
+          fi
       - name: Remove AWS credential files
         if: always()
         uses: ./.github/actions/cleanup-nix-daemon-aws-creds

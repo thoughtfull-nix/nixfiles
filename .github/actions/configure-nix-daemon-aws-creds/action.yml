@@ -15,6 +15,14 @@ inputs:
   role-duration-seconds:
     description: Duration, in seconds, of the assumed role's temporary credentials.
     default: 3600
+  r2-access-key-id:
+    description: >
+      Access key ID of a Cloudflare R2 API token, added as the `r2` profile so S3 URLs with
+      `profile=r2` authenticate to R2. Optional.
+    default: ""
+  r2-secret-access-key:
+    description: Secret access key of the R2 API token.
+    default: ""
 runs:
   using: composite
   steps:
@@ -26,6 +34,15 @@ runs:
         aws-region: ${{ inputs.aws-region }}
         aws-profile: default
         overwrite-aws-profile: true
+    - name: Add R2 credentials profile
+      if: inputs.r2-access-key-id != ''
+      shell: bash
+      env:
+        R2_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        R2_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
+      run: |
+        printf '[r2]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+          "$R2_ACCESS_KEY_ID" "$R2_SECRET_ACCESS_KEY" >>"$HOME/.aws/credentials"
     - name: Configure Nix daemon AWS credentials
       shell: bash
       run: |
