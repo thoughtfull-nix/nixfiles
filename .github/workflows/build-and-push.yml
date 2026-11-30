@@ -141,6 +141,11 @@ jobs:
           # Both caches until every host has moved to R2. S3 goes first, and an
           # R2 failure fails the job without stopping S3 hosts' updates.
           publish "s3://thoughtfull-nix-cache?region=us-east-1"
+
+          # R2 returned InvalidPart on multipart completion. Use single PUTs
+          # below 4 GiB, safely within R2's single-request limit.
+          aws configure set s3.preferred_transfer_client classic --profile r2
+          aws configure set s3.multipart_threshold 4GB --profile r2
           if ! publish \
             "s3://thoughtfull-nix-cache-r2?endpoint=$r2_endpoint&region=auto&profile=r2" \
             --profile r2 --region auto --endpoint-url "https://$r2_endpoint"; then
