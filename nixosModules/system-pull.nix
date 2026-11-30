@@ -13,13 +13,15 @@ let
     mkOption
     types
     ;
-  hasCredentials = binaryCache.enable && binaryCache.awsCredentialsFile != null;
-  # Bake the host's bucket, region, and credentials path into the script so it
+  hasCredentials =
+    binaryCache.enable
+    && (binaryCache.awsCredentialsFile != null || binaryCache.r2.credentialsFile != null);
+  # Bake the host's cache location and credentials path into the script so it
   # runs with no arguments.
   system-pull = pkgs.thoughtfull.system-pull.override {
-    inherit (binaryCache) bucket region;
+    inherit (binaryCache.store) bucket endpoint region;
     inherit (cfg) gcDeleteOlderThan;
-    credentialsFile = config.age.secrets.nix-cache-credentials.path;
+    credentialsFile = binaryCache.store.credentialsPath;
   };
 in
 {
@@ -29,10 +31,10 @@ in
         assertion = hasCredentials;
         message = ''
           thoughtfull.systemPull requires thoughtfull.binaryCache.enable to
-          be true and thoughtfull.binaryCache.awsCredentialsFile to be set:
-          the pull script needs the binary cache substituter to realise the
-          system closure and the same AWS credentials to fetch the pointer
-          file.
+          be true and thoughtfull.binaryCache.awsCredentialsFile or
+          thoughtfull.binaryCache.r2.credentialsFile to be set: the pull
+          script needs the binary cache substituter to realise the system
+          closure and the same credentials to fetch the pointer file.
         '';
       }
     ];
@@ -73,7 +75,7 @@ in
         # unit byte-identical across generations, so switch-to-configuration
         # leaves it untouched during activation and does not kill the in-flight
         # switch the script runs in-process. The script takes no arguments; its
-        # bucket, region, and credentials path are baked in above.
+        # cache location and credentials path are baked in above.
         ExecStart = mkDefault "/run/current-system/sw/bin/system-pull";
         # Re-verify connectivity live on every start, since network-online.target
         # (see comment above) can be stale after resume. `nm-online` without -s
@@ -133,13 +135,13 @@ in
     };
     enable = mkOption {
       default = hasCredentials;
-      defaultText = "thoughtfull.binaryCache.enable && thoughtfull.binaryCache.awsCredentialsFile != null";
+      defaultText = "thoughtfull.binaryCache.enable && (thoughtfull.binaryCache.awsCredentialsFile != null || thoughtfull.binaryCache.r2.credentialsFile != null)";
       description = ''
         Run `system-pull` daily to fetch the latest signed closure for
         this host from the binary cache and switch to it.
 
         Defaults to enabled whenever the binary cache is enabled and an
-        `awsCredentialsFile` is configured — i.e. once the operator has
+        `awsCredentialsFile` or `r2.credentialsFile` is configured — i.e. once the operator has
         committed the encrypted credentials file, every host turns this
         on automatically (opt-out per host).
 

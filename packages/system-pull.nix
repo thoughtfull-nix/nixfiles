@@ -1,6 +1,6 @@
 { lib, pkgs }:
 let
-  inherit (pkgs.lib) makeOverridable;
+  inherit (pkgs.lib) makeOverridable optionalString;
   inherit (lib) writeFileScriptBin;
 in
 makeOverridable
@@ -12,6 +12,7 @@ makeOverridable
       coreutils,
       credentialsFile,
       dotenvy,
+      endpoint,
       gcDeleteOlderThan,
       hostname-debian,
       jq,
@@ -26,6 +27,8 @@ makeOverridable
         inherit bucket region;
         credentials_file = credentialsFile;
         dotenvy = "${dotenvy}/bin/dotenvy";
+        inherit endpoint;
+        endpoint_url_option = optionalString (endpoint != "") "--endpoint-url https://${endpoint}";
         gc_delete_older_than = gcDeleteOlderThan;
         hostname = "${hostname-debian}/bin/hostname";
         jq = "${jq}/bin/jq";
@@ -51,6 +54,8 @@ makeOverridable
     # these with the host's actual configuration.
     bucket = "thoughtfull-nix-cache";
     credentialsFile = "/run/agenix/nix-cache-credentials";
+    # Empty for AWS S3; the host name of an S3-compatible service otherwise.
+    endpoint = "";
     gcDeleteOlderThan = "14d";
     region = "us-east-1";
   }

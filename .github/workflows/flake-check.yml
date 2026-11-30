@@ -14,6 +14,8 @@ concurrency:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # Pushes to main get the R2 writer token; pull requests get no environment.
+    environment: ${{ github.event_name == 'push' && 'nix-cache-writer' || '' }}
     permissions:
       contents: read
       id-token: write
@@ -26,7 +28,7 @@ jobs:
           extra-conf: |
             trusted-users = root runner
             access-tokens = github.com=${{ secrets.KRYPTONIX_ACCESS_TOKEN }}
-            extra-substituters = s3://thoughtfull-nix-cache?region=us-east-1&priority=50 https://cache.numtide.com https://devenv.cachix.org
+            extra-substituters = s3://thoughtfull-nix-cache?endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com&region=auto&profile=r2&priority=50 s3://thoughtfull-nix-cache?region=us-east-1&priority=55 https://cache.numtide.com https://devenv.cachix.org
             extra-trusted-public-keys = nix-cache.thoughtfull.systems-1:kN4M+h0QLcDpQksBsFNtE9t6+bLa/s4axEWYpDmz2ag= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g= devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=
       - name: Configure Nix daemon AWS credentials
         uses: ./.github/actions/configure-nix-daemon-aws-creds
@@ -37,6 +39,14 @@ jobs:
           role-to-assume: >-
             arn:aws:iam::481411455398:role/NixCache${{
             github.event_name == 'push' && 'Writer' || 'Reader' }}
+          r2-access-key-id: >-
+            ${{ github.event_name == 'push'
+            && secrets.R2_CACHE_WRITER_ACCESS_KEY_ID
+            || secrets.R2_CACHE_READER_ACCESS_KEY_ID }}
+          r2-secret-access-key: >-
+            ${{ github.event_name == 'push'
+            && secrets.R2_CACHE_WRITER_SECRET_ACCESS_KEY
+            || secrets.R2_CACHE_READER_SECRET_ACCESS_KEY }}
       - name: Run devenv test
         run: nix develop --no-pure-eval --command devenv test
       - name: Run flake check
@@ -55,6 +65,9 @@ jobs:
           installables=("${names[@]/#/.#checks.x86_64-linux.}")
           nix copy --to \
             "s3://thoughtfull-nix-cache?region=us-east-1&secret-key=/tmp/sign.key" \
+            "${installables[@]}"
+          nix copy --to \
+            "s3://thoughtfull-nix-cache?endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com&region=auto&profile=r2&secret-key=/tmp/sign.key" \
             "${installables[@]}"
       - name: Remove AWS credential files
         if: always()

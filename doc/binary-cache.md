@@ -4,6 +4,29 @@ This document describes how the `thoughtfull-nix` fleet upgrades itself. For
 operational procedures (provisioning, rotations, debugging), see
 [`binary-cache-runbook.md`](./binary-cache-runbook.md).
 
+## Migration to Cloudflare R2 (in progress)
+
+The cache is moving from AWS S3 to Cloudflare R2. Nearly all of the S3 bill was
+egress (about 23 GB/day of reads at $0.09/GB); R2 has no egress charge and
+speaks the S3 API, so the design below is unchanged apart from where the bucket
+lives. During the move:
+
+- CI pushes every closure and `latest.json` to **both** buckets
+  (`.github/scripts/push-to-cache.bash` runs once per cache).
+- CI reads R2 first (`priority=50`) and S3 only as a fallback (`priority=55`).
+  On runners, both caches authenticate from one shared credentials file: S3
+  through the `default` profile (GitHub OIDC), R2 through an `r2` profile
+  holding an R2 API token.
+- Each host switches from S3 to R2 once its
+  `thoughtfull.binaryCache.r2.credentialsFile` is committed. A host uses one
+  cache or the other, never both: Nix's AWS credential chain prefers
+  environment variables over a named profile, and the host's credentials reach
+  `nix-daemon` as environment variables.
+- Once every host uses R2, remove the S3 bucket, the S3 options, the IAM
+  roles and users, and the S3 half of each workflow.
+
+See runbook section 15 for the steps.
+
 ## Goals
 
 Hosts in the fleet are upgraded daily without:

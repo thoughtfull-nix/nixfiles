@@ -485,3 +485,45 @@ system.autoUpgrade.enable = true;
 
 `nixos-rebuild --target-host` to apply. Revert when the cache is healthy
 again.
+
+---
+
+## 15. Moving to the R2 cache
+
+One-time setup, in the Cloudflare dashboard:
+
+1. Create an R2 bucket named `thoughtfull-nix-cache`.
+2. Create R2 API tokens scoped to that bucket alone:
+   - `nix-cache-writer`: Object Read & Write, for CI pushes from `main`.
+   - `nix-cache-reader`: Object Read only, for pull request and Pages builds.
+   - `<host>`: Object Read only, one per host, so revoking one host's token
+     doesn't affect the others.
+3. In GitHub, create an environment `nix-cache-writer` whose deployment
+   branch policy allows only `main`, and give it the writer token's
+   `R2_CACHE_WRITER_ACCESS_KEY_ID` and `R2_CACHE_WRITER_SECRET_ACCESS_KEY`
+   secrets. Add the reader token as repository secrets
+   `R2_CACHE_READER_ACCESS_KEY_ID` and `R2_CACHE_READER_SECRET_ACCESS_KEY`.
+4. Run `build-and-push.yml` once and confirm it uploaded to R2.
+
+Then, per host:
+
+1. Encrypt the host's read-only token to that host alone:
+   ```bash
+   cat > /tmp/creds <<EOF
+   AWS_ACCESS_KEY_ID=...
+   AWS_SECRET_ACCESS_KEY=...
+   EOF
+   nixfiles secret encrypt <host> nix-cache-r2-credentials < /tmp/creds
+   shred -u /tmp/creds
+   ```
+2. Set `thoughtfull.binaryCache.r2.credentialsFile =
+   ./<host>/secrets/nix-cache-r2-credentials.age;` in
+   `nixosConfigurations/<host>.nix`, commit, and push.
+3. After the next pull (or `systemctl start system-pull.service`), confirm
+   `nix config show substituters` lists the R2 endpoint and the next
+   pull succeeds.
+
+When every host is on R2, remove the S3 cache: the `awsCredentialsFile`,
+`bucket`, and `region` options, each host's `nix-cache-credentials.age`, the
+S3 lines in the workflows, the `NixCacheWriter` and `NixCacheReader` roles,
+the per-host IAM users, and the bucket itself.
