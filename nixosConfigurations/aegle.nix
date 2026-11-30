@@ -57,6 +57,7 @@
         system.stateVersion = "25.11";
         thoughtfull = {
           binaryCache.awsCredentialsFile = ./aegle/secrets/nix-cache-credentials.age;
+          binaryCache.r2.credentialsFile = ./aegle/secrets/nix-cache-r2-credentials.age;
           claudeDesktop.enable = true;
           dev.enable = true;
           githubToken.tokenFile = ./aegle/secrets/github-access-token.age;

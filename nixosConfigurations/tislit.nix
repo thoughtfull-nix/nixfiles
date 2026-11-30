@@ -39,6 +39,7 @@
         system.stateVersion = "25.11";
         thoughtfull = {
           binaryCache.awsCredentialsFile = ./tislit/secrets/nix-cache-credentials.age;
+          binaryCache.r2.credentialsFile = ./tislit/secrets/nix-cache-r2-credentials.age;
           gotosocial.age.environmentFile = ./tislit/secrets/gotosocial-environment.age;
           impermanence = {
             disko = {
