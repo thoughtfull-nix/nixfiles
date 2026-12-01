@@ -14,13 +14,13 @@ let
     aspell
     aspellDicts
     bash
-    emacs
     emacs-all-the-icons-fonts
     silver-searcher
     unzip
     ;
   inherit (pkgs.thoughtfull) writeFile writeFileScript;
   cfg = config.services.emacs;
+  emacs = if graphical.enable then pkgs.emacs else pkgs.emacs-nox;
   login = writeFileScript {
     name = "emacs-client-login";
     replacements = {

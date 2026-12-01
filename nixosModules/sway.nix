@@ -87,7 +87,7 @@ in
   services.gnome = {
     # Conflicts with programs.ssh.startAgent
     gcr-ssh-agent.enable = false;
-    gnome-keyring.enable = true;
+    gnome-keyring.enable = mkDefault sway.enable;
     gnome-settings-daemon.enable = mkDefault sway.enable;
   };
   systemd.user.targets.sway-session = {

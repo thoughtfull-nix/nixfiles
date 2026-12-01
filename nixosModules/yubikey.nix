@@ -5,7 +5,13 @@
   ...
 }:
 let
-  inherit (lib) mkDefault mkEnableOption mkIf;
+  inherit (config.thoughtfull) graphical;
+  inherit (lib)
+    mkDefault
+    mkEnableOption
+    mkIf
+    optionals
+    ;
   inherit (pkgs)
     age-plugin-yubikey
     yubioath-flutter
@@ -16,6 +22,8 @@ in
   config = mkIf config.thoughtfull.yubikey.enable {
     environment.systemPackages = [
       age-plugin-yubikey
+    ]
+    ++ optionals graphical.enable [
       yubikey-totp
       yubioath-flutter
     ];
