@@ -3,7 +3,7 @@ let
   stubs = import ./stubs.nix;
   resticNode =
     extra:
-    { pkgs, ... }:
+    { config, pkgs, ... }:
     {
       imports = [
         ../nixosModules/restic.nix
@@ -17,13 +17,31 @@ let
       services.restic.thoughtfull = {
         enable = true;
         environmentFile = pkgs.writeText "fake-restic-environment" "";
+        r2.environmentFile = pkgs.writeText "fake-restic-r2-environment" ''
+          RESTIC_REPOSITORY=/var/lib/restic-r2-test
+          AWS_DEFAULT_REGION=auto
+        '';
         # A path so the default job actually emits a backup command; real hosts
         # get their paths from other modules (for example thoughtfull.impermanence).
-        paths = [ "/etc" ];
+        paths = [ "/etc/restic-test-data" ];
         passwordFile = pkgs.writeText "fake-restic-password" "fake-password";
-        repositoryFile = pkgs.writeText "fake-restic-repository" "/tmp/restic-repo";
+        repositoryFile = pkgs.writeText "fake-restic-repository" "/var/lib/restic-s3-test";
       }
       // extra;
+      environment.etc = {
+        "restic-test-data".text = "test backup contents";
+        "restic-secrets/s3-environment".source = config.age.secrets.resticEnvironment.file;
+        "restic-secrets/password".source = config.age.secrets.resticPassword.file;
+        "restic-secrets/s3-repository".source = config.age.secrets.resticRepository.file;
+        "restic-secrets/r2-environment".source = config.age.secrets.resticR2Environment.file;
+      };
+      # Use plaintext fixtures in place of agenix's decrypted files.
+      age.secrets = {
+        resticEnvironment.path = "/etc/restic-secrets/s3-environment";
+        resticPassword.path = "/etc/restic-secrets/password";
+        resticRepository.path = "/etc/restic-secrets/s3-repository";
+        resticR2Environment.path = "/etc/restic-secrets/r2-environment";
+      };
       # Enable monitoring so the onFailure wiring the restic module requests is
       # actually applied and observable at runtime.
       thoughtfull.monitoring = {
@@ -41,11 +59,13 @@ nixpkgs.testers.nixosTest {
   nodes = {
     # A plain host (for example a laptop): backs up hourly and never prunes.
     machine = resticNode { };
-    # The designated always-on host: also runs the daily repository-wide prune.
+    # The designated always-on host also prunes both repositories daily.
     prunehost = resticNode { prune.enable = true; };
   };
 
   testScript = ''
+    import json
+
     start_all()
     machine.wait_for_unit("multi-user.target")
     prunehost.wait_for_unit("multi-user.target")
@@ -83,55 +103,43 @@ nixpkgs.testers.nixosTest {
             "expected the hourly default job to NOT forget/prune"
         )
 
+    with subtest("the CLI defaults to R2 and the hourly job writes only to R2"):
+        machine.succeed("systemctl stop restic-backups-default.timer")
+        machine.succeed("restic-default init", "restic-default --backend s3 init")
+        machine.succeed("restic-default --backend s3 backup /etc/restic-test-data")
+        s3 = json.loads(machine.succeed("restic-default --backend s3 --json snapshots"))
+        assert len(s3) == 1
+        machine.fail("restic-default --backend typo snapshots")
+        machine.succeed("systemctl start restic-backups-default.service")
+        r2 = json.loads(machine.succeed("restic-default --json snapshots"))
+        assert len(r2) == 1 and r2[0]["paths"] == ["/etc/restic-test-data"]
+        assert json.loads(machine.succeed("restic-default --backend r2 --json snapshots")) == r2
+        assert json.loads(machine.succeed("restic-default --backend s3 --json snapshots")) == s3
+
     with subtest("a host without prune.enable has no standalone prune job"):
         machine.fail("systemctl cat restic-backups-prune.service")
+        machine.fail("systemctl cat restic-backups-prune-r2.service")
 
-    with subtest(
-        "the prune host runs a prune-only forget+prune job with --max-unused 20% "
-        "instead of the default 5%, so it repacks rarely rather than every run"
-    ):
-        unit = prunehost.succeed("systemctl cat restic-backups-prune.service")
-        print(f"unit:\n{unit}")
-        assert "forget --prune" in unit, "expected the prune job to run forget --prune"
-        assert "--max-unused 20%" in unit, (
-            "expected the prune job to include --max-unused 20%"
-        )
-        assert "restic backup" not in unit, (
-            "expected the prune job to be prune-only (no backup command)"
-        )
-
-    with subtest(
-        "the prune job is wired into failure monitoring, since it is now the "
-        "only thing pruning the shared repo and a silent failure would quietly "
-        "reintroduce unbounded growth"
-    ):
-        on_failure = prunehost.succeed(
-            "systemctl show restic-backups-prune.service --property=OnFailure --value"
-        )
-        print(f"OnFailure={on_failure}")
-        assert "alert-on-failure@restic-backups-prune.service" in on_failure, (
-            "expected restic-backups-prune to trigger the failure alert"
-        )
-
-    with subtest("the prune job runs daily, not hourly"):
-        calendar = prunehost.succeed(
-            "systemctl show restic-backups-prune.timer --property=TimersCalendar --value"
-        )
-        print(f"TimersCalendar={calendar}")
-        assert "00:00:00" in calendar, (
-            "expected the prune timer to fire daily at midnight"
-        )
-
-    with subtest(
-        "restic-stop-before-sleep also stops the prune job on the prune host"
-    ):
-        exec_start = prunehost.succeed(
-            "systemctl show restic-stop-before-sleep.service --property=ExecStart --value"
-        )
-        print(f"ExecStart={exec_start}")
-        assert "restic-backups-prune.service" in exec_start, (
-            "expected ExecStart to also stop restic-backups-prune.service when prune is enabled"
-        )
+    for job, backend in [("restic-backups-prune", "s3"), ("restic-backups-prune-r2", "r2")]:
+        with subtest(f"{backend} has a monitored, daily, prune-only job"):
+            service = f"{job}.service"
+            unit = prunehost.succeed(f"systemctl cat {service}")
+            assert f"EnvironmentFile=/etc/restic-secrets/{backend}-environment" in unit
+            assert "forget --prune" in unit and "restic backup" not in unit
+            for option in ["--keep-hourly 24", "--keep-daily 7", "--keep-weekly 5",
+                           "--keep-monthly 12", "--keep-yearly 75", "--max-unused 20%"]:
+                assert option in unit, f"expected {job} to include {option}"
+            assert f"alert-on-failure@{service}" in prunehost.succeed(
+                f"systemctl show {service} --property=OnFailure --value"
+            )
+            timer = prunehost.succeed(f"systemctl cat {job}.timer")
+            assert "OnCalendar=daily" in timer and "Persistent=true" in timer
+            assert service in prunehost.succeed(
+                "systemctl show restic-stop-before-sleep.service --property=ExecStart --value"
+            )
+            assert "130" in prunehost.succeed(
+                f"systemctl show {service} --property=SuccessExitStatus --value"
+            ).split()
 
     with subtest(
         "restic-backups-default treats exit code 130 (restic's graceful response to being stopped) as success"
