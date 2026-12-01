@@ -438,11 +438,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1792609569,
-        "narHash": "sha256-JsD8cjYpBsjDrdXC6Yc7uVXN2UYlVaWpYD+Y6hygrok=",
+        "lastModified": 1796155784,
+        "narHash": "sha256-s/bAkJE6NWlBc9C3msYetsTXwPMt2JKYVE3IZt0kzuk=",
         "owner": "technosophist",
         "repo": "kryptonix",
-        "rev": "8b3b8ee8e60418766d4789a61481fae6c15574c3",
+        "rev": "265f323f9b3da4351a26b8e357d1eca9519ae715",
         "type": "github"
       },
       "original": {

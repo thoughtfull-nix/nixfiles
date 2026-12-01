@@ -74,9 +74,6 @@ in
           naarah.addresses = [
             "tcp://naarah.lan:22000"
           ];
-          sedna.addresses = [
-            "tcp://sedna.lan:22000"
-          ];
           tislit.addresses = [
             "tcp://tislit.lan:22000"
           ];

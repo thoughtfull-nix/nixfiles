@@ -143,7 +143,7 @@ in
     # Not read anywhere in this repo -- nixosModules/git.nix stopped
     # consuming it when github.com/technosophist.github.com switched to
     # hardcoded/authorizedKeyFiles-based identities. Kept because the
-    # private kryptonix flake input's per-host modules (hydor/sedna/tislit)
+    # private kryptonix flake input's per-host modules (hydor/tislit)
     # still set thoughtfull.user.github.user, and removing the option
     # breaks nixosConfigurations evaluation for those hosts.
     github = {

@@ -26,7 +26,7 @@ let
     };
 
   # No configFile set: enable should default to false and kanshi should be
-  # entirely absent (the hydor/sedna case).
+  # entirely absent (the hydor case).
   withoutConfigFile = mkEval { };
 
   # configFile set: enable should default to true and kanshi should be wired

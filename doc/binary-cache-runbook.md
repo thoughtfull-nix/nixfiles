@@ -155,7 +155,7 @@ the dev shell.
     All matrix jobs should land. Then:
     ```bash
     AWS_PROFILE=<host-profile> aws s3 cp \
-      s3://thoughtfull-nix-cache/hosts/sedna/latest.json -
+      's3://thoughtfull-nix-cache/hosts/<host>/latest.json' -
     ```
     Returns a `{storePath, gitRev, builtAt}` JSON object.
 
@@ -223,8 +223,8 @@ specific secrets are committed.
    (delete or move).
 4. Delete the host's `<host>` IAM user and access key in
    AWS IAM—it's no longer referenced by any other host's config.
-5. Run `nixfiles` re-encrypt step if the host's SSH key was one of the
-   recipients on any `.age` file.
+5. After removing the host's SSH public key from the repository, run
+   `nixfiles rekey shared` if that key was a recipient of shared secrets.
 
 ---
 
@@ -382,20 +382,21 @@ When something broke and you want every host on yesterday's build until you
 ship a fix:
 
 ```bash
+host='<host>'
 # find yesterday's storePath from the CI run log or from S3:
-aws s3 cp s3://thoughtfull-nix-cache/hosts/sedna/latest.json - | jq .
+aws s3 cp "s3://thoughtfull-nix-cache/hosts/${host}/latest.json" - | jq .
 
 # manually write a pinned pointer for each host:
-jq -n --arg p "/nix/store/<yesterday-hash>-nixos-system-sedna-…" \
+jq -n --arg p "/nix/store/<yesterday-hash>-nixos-system-${host}-…" \
       --arg r "<commit-sha>" \
       --arg t "$(date -u +%FT%TZ)" \
       '{storePath:$p, gitRev:$r, builtAt:$t}' \
   > /tmp/pinned.json
 aws s3 cp /tmp/pinned.json \
-  s3://thoughtfull-nix-cache/hosts/sedna/latest.json \
+  "s3://thoughtfull-nix-cache/hosts/${host}/latest.json" \
   --cache-control no-cache
 
-# Repeat for tislit.
+# Repeat for each remaining host.
 ```
 
 Disable the GitHub Actions workflow until you have a fix:
@@ -427,8 +428,8 @@ closure untrusted by every host. If you must (suspected compromise):
    `binary-cache.nix` (which trusts the new key). For each host, deploy
    from a workstation:
    ```bash
-   nixos-rebuild --target-host sedna --use-remote-sudo switch \
-     --flake .#sedna
+   nixos-rebuild --target-host '<host>' --use-remote-sudo switch \
+     --flake '.#<host>'
    ```
 6. Trigger the workflow to repopulate the bucket:
    `gh workflow run build-and-push.yml`.

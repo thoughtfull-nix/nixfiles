@@ -49,7 +49,7 @@ from S3 once a day.
 ┌───────────────────────────────────────────────────────────────────┐
 │ GitHub Actions  (.github/workflows/build-and-push.yml)            │
 │   daily cron, push-to-main, workflow_dispatch                     │
-│   matrix: hydor + sedna (x86_64), tislit (aarch64)                │
+│   matrix: aegle + hydor (x86_64), buna + tislit (aarch64)         │
 │                                                                    │
 │   1. nix-installer-action with KRYPTONIX_ACCESS_TOKEN              │
 │      + extra-substituters s3://… (incremental builds)              │
@@ -75,7 +75,7 @@ from S3 once a day.
                               │ HTTPS (IAM user <host>, read-only)
                               ▼
                   ┌─────────────────────────┐
-                  │ sedna, tislit (clients) │  daily systemd timer
+                  │ NixOS hosts             │  daily systemd timer
                   │  - aws s3 cp latest.json│
                   │  - nix-store --realise  │   (s3:// substituter)
                   │  - nix-env --set        │
@@ -238,8 +238,7 @@ s3://thoughtfull-nix-cache/
 ├── <hash>.narinfo               # one per store path
 ├── nar/<hash>.nar.xz            # NAR blobs
 └── hosts/
-    ├── sedna/latest.json        # { storePath, gitRev, builtAt }
-    └── tislit/latest.json
+    └── <host>/latest.json        # { storePath, gitRev, builtAt }
 ```
 
 No age-based lifecycle expiration: do **not** expire objects under `nar/` by
