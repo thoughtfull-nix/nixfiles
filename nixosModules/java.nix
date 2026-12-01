@@ -6,11 +6,12 @@
 }:
 let
   inherit (config.programs) java;
-  inherit (lib) mkDefault mkIf;
+  inherit (config.thoughtfull) graphical;
+  inherit (lib) mkDefault mkIf mkOverride;
   inherit (pkgs) visualvm;
 in
 {
-  environment = mkIf java.enable {
+  environment = mkIf (java.enable && graphical.enable) {
     sessionVariables = {
       _JAVA_AWT_WM_NONREPARENTING = 1;
       JDK_JAVA_OPTIONS =
@@ -22,5 +23,9 @@ in
     };
     systemPackages = [ visualvm ];
   };
-  programs.java.enable = mkDefault true;
+  programs.java = {
+    enable = mkDefault true;
+    # Override the NixOS package default while allowing the dev profile to pick its JDK.
+    package = mkIf (!graphical.enable) (mkOverride 1100 pkgs.jdk_headless);
+  };
 }

@@ -2,7 +2,7 @@
 let
   inherit (pkgs)
     fetchurl
-    jdk25
+    jdk25_headless
     makeBinaryWrapper
     stdenvNoCC
     udev
@@ -42,7 +42,7 @@ stdenvNoCC.mkDerivation {
 
     install -D $src $out/share/papermc/papermc.jar
 
-    makeWrapper ${getExe jdk25} "$out/bin/minecraft-server" \
+    makeWrapper ${getExe jdk25_headless} "$out/bin/minecraft-server" \
       --append-flags "-jar $out/share/papermc/papermc.jar nogui" \
       ${optionalString stdenvNoCC.hostPlatform.isLinux "--prefix LD_LIBRARY_PATH : ${makeLibraryPath [ udev ]}"}
 

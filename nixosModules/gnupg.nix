@@ -5,7 +5,7 @@
   ...
 }:
 let
-  inherit (config.thoughtfull) user;
+  inherit (config.thoughtfull) graphical user;
   inherit (lib) mkDefault;
 in
 {
@@ -42,7 +42,7 @@ in
   };
   programs.gnupg.agent = {
     enable = mkDefault true;
-    pinentryPackage = pkgs.pinentry-gtk2;
+    pinentryPackage = if graphical.enable then pkgs.pinentry-gtk2 else pkgs.pinentry-curses;
     settings = {
       grab = "";
       # Disable external cache to ensure gpg-agent reads shadow key files on each
