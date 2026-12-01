@@ -62,13 +62,20 @@ echo "system-pull: switching configuration"
 
 echo "system-pull: switched to ${target}"
 
-echo "system-pull: collecting garbage (generations older than @gc_delete_older_than@)"
 # Run GC here, synchronously after a successful switch, rather than via an
 # independent nix.gc.automatic timer: sequencing it inside this oneshot means
 # no GC run can ever land during the realise -> nix-env --set window above,
 # where the freshly fetched closure is briefly unrooted, and old generations
 # are only deleted once the new one has proven it activates.
-@nix_collect_garbage@ --delete-older-than @gc_delete_older_than@
+gc_keep_generations="@gc_keep_generations@"
+if [[ -z ${gc_keep_generations} ]]; then
+  echo "system-pull: collecting garbage (generations older than @gc_delete_older_than@)"
+  @nix_collect_garbage@ --delete-older-than @gc_delete_older_than@
+else
+  echo "system-pull: collecting garbage (keeping ${gc_keep_generations} system generations)"
+  @nix_env@ -p /nix/var/nix/profiles/system --delete-generations "+${gc_keep_generations}"
+  @nix_collect_garbage@
+fi
 
 echo "system-pull: reinstalling boot loader to prune entries for deleted generations"
 # nix-collect-garbage doesn't touch boot loader entries, so the menu still
