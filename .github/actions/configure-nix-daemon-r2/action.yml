@@ -1,0 +1,40 @@
+---
+name: Configure Nix daemon R2 credentials
+description: >
+  Installs the R2 API token in the runner's and Nix daemon's named `r2` profiles.
+  Pair with the `cleanup-nix-daemon-r2` action in an `if: always()` step.
+inputs:
+  r2-access-key-id:
+    description: >
+      Access key ID of a Cloudflare R2 API token, added as the `r2` profile so S3 URLs with
+      `profile=r2` authenticate to R2. Optional.
+    default: ""
+  r2-secret-access-key:
+    description: Secret access key of the R2 API token.
+    default: ""
+runs:
+  using: composite
+  steps:
+    - name: Install R2 credentials for the runner and Nix daemon
+      if: inputs.r2-access-key-id != '' || inputs.r2-secret-access-key != ''
+      shell: bash
+      env:
+        R2_ACCESS_KEY_ID: ${{ inputs.r2-access-key-id }}
+        R2_SECRET_ACCESS_KEY: ${{ inputs.r2-secret-access-key }}
+      run: |
+        : "${R2_ACCESS_KEY_ID:?Missing R2 access key ID}"
+        : "${R2_SECRET_ACCESS_KEY:?Missing R2 secret access key}"
+        umask 077
+        mkdir -p "$HOME/.aws"
+        printf '[r2]\naws_access_key_id = %s\naws_secret_access_key = %s\n' \
+          "$R2_ACCESS_KEY_ID" "$R2_SECRET_ACCESS_KEY" >"$HOME/.aws/credentials"
+        sudo mkdir -p /etc/systemd/system/nix-daemon.service.d
+        sudo install -m 600 \
+          "$HOME/.aws/credentials" \
+          /run/nix-daemon-aws-credentials
+        printf '%s\n' \
+          '[Service]' \
+          'Environment=AWS_SHARED_CREDENTIALS_FILE=/run/nix-daemon-aws-credentials' \
+          | sudo tee /etc/systemd/system/nix-daemon.service.d/aws.conf >/dev/null
+        sudo systemctl daemon-reload
+        sudo systemctl restart nix-daemon.service

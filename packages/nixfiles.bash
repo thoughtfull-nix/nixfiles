@@ -406,16 +406,15 @@ ensure-hashed-user-passphrase() {
   fi
 }
 
-## Warn (without failing provisioning) if this host has no binary-cache AWS credentials yet.
+## Warn (without failing provisioning) if this host has no binary-cache R2 credentials yet.
 ## Unlike the other per-host secrets above, these can't be generated locally -- they require an
-## operator with AWS console access to create an IAM user and access key for this host first (see
+## operator with Cloudflare access to create an R2 token for this host first (see
 ## doc/binary-cache-runbook.md section 2), so this is a reminder rather than an `ensure-*` step.
 warn-missing-binary-cache-credentials() {
-  if [[ ! -r "${secrets_path}/nix-cache-credentials.age" ]]; then
-    warn "No binary-cache AWS credentials for ${argc_hostname} yet -- it will build/evaluate \
-locally until you create an IAM user for it and run:
-  nixfiles secret encrypt ${argc_hostname} nix-cache-credentials
-then set thoughtfull.binaryCache.awsCredentialsFile in ${argc_hostname}.nix \
+  if [[ ! -r "${secrets_path}/nix-cache-r2-credentials.age" ]]; then
+    warn "No binary-cache R2 credentials for ${argc_hostname} yet. Create a read-only token and run:
+  nixfiles secret ${argc_hostname} nix-cache-r2-credentials
+then set thoughtfull.binaryCache.r2.credentialsFile in ${argc_hostname}.nix \
 (see doc/binary-cache-runbook.md section 2)."
   fi
 }

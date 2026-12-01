@@ -28,6 +28,7 @@ let
         repositoryFile = pkgs.writeText "fake-restic-repository" "/var/lib/restic-s3-test";
       }
       // extra;
+      environment.systemPackages = [ pkgs.restic ];
       environment.etc = {
         "restic-test-data".text = "test backup contents";
         "restic-secrets/s3-environment".source = config.age.secrets.resticEnvironment.file;
@@ -59,12 +60,14 @@ nixpkgs.testers.nixosTest {
   nodes = {
     # A plain host (for example a laptop): backs up hourly and never prunes.
     machine = resticNode { };
-    # The designated always-on host also prunes both repositories daily.
+    # The designated always-on host also prunes the R2 repository daily.
     prunehost = resticNode { prune.enable = true; };
   };
 
   testScript = ''
     import json
+
+    legacy = "restic -r /var/lib/restic-s3-test -p /etc/restic-secrets/password"
 
     start_all()
     machine.wait_for_unit("multi-user.target")
@@ -103,12 +106,15 @@ nixpkgs.testers.nixosTest {
             "expected the hourly default job to NOT forget/prune"
         )
 
-    with subtest("the CLI defaults to R2 and the hourly job writes only to R2"):
+    with subtest("R2 receives backups and existing S3 snapshots can be restored"):
         machine.succeed("systemctl stop restic-backups-default.timer")
-        machine.succeed("restic-default init", "restic-default --backend s3 init")
-        machine.succeed("restic-default --backend s3 backup /etc/restic-test-data")
+        machine.succeed("restic-default init")
+        machine.succeed(f"{legacy} init", f"{legacy} backup /etc/restic-test-data")
         s3 = json.loads(machine.succeed("restic-default --backend s3 --json snapshots"))
         assert len(s3) == 1
+        machine.succeed("restic-default --backend=s3 restore latest --target /tmp/restored")
+        machine.succeed("cmp /etc/restic-test-data /tmp/restored/etc/restic-test-data")
+        machine.fail("restic-default --backend s3 backup /etc/restic-test-data")
         machine.fail("restic-default --backend typo snapshots")
         machine.succeed("systemctl start restic-backups-default.service")
         r2 = json.loads(machine.succeed("restic-default --json snapshots"))
@@ -120,26 +126,37 @@ nixpkgs.testers.nixosTest {
         machine.fail("systemctl cat restic-backups-prune.service")
         machine.fail("systemctl cat restic-backups-prune-r2.service")
 
-    for job, backend in [("restic-backups-prune", "s3"), ("restic-backups-prune-r2", "r2")]:
-        with subtest(f"{backend} has a monitored, daily, prune-only job"):
-            service = f"{job}.service"
-            unit = prunehost.succeed(f"systemctl cat {service}")
-            assert f"EnvironmentFile=/etc/restic-secrets/{backend}-environment" in unit
-            assert "forget --prune" in unit and "restic backup" not in unit
-            for option in ["--keep-hourly 24", "--keep-daily 7", "--keep-weekly 5",
-                           "--keep-monthly 12", "--keep-yearly 75", "--max-unused 20%"]:
-                assert option in unit, f"expected {job} to include {option}"
-            assert f"alert-on-failure@{service}" in prunehost.succeed(
-                f"systemctl show {service} --property=OnFailure --value"
-            )
-            timer = prunehost.succeed(f"systemctl cat {job}.timer")
-            assert "OnCalendar=daily" in timer and "Persistent=true" in timer
-            assert service in prunehost.succeed(
-                "systemctl show restic-stop-before-sleep.service --property=ExecStart --value"
-            )
-            assert "130" in prunehost.succeed(
-                f"systemctl show {service} --property=SuccessExitStatus --value"
-            ).split()
+    with subtest("only R2 has a monitored, daily, prune-only job"):
+        prunehost.fail(
+            "systemctl cat restic-backups-prune.service",
+            "systemctl cat restic-backups-prune.timer",
+        )
+        job = "restic-backups-prune-r2"
+        service = f"{job}.service"
+        unit = prunehost.succeed(f"systemctl cat {service}")
+        assert "EnvironmentFile=/etc/restic-secrets/r2-environment" in unit
+        assert "forget --prune" in unit and "restic backup" not in unit
+        for option in ["--keep-hourly 24", "--keep-daily 7", "--keep-weekly 5",
+                       "--keep-monthly 12", "--keep-yearly 75", "--max-unused 20%"]:
+            assert option in unit, f"expected {job} to include {option}"
+        assert f"alert-on-failure@{service}" in prunehost.succeed(
+            f"systemctl show {service} --property=OnFailure --value"
+        )
+        timer = prunehost.succeed(f"systemctl cat {job}.timer")
+        assert "OnCalendar=daily" in timer and "Persistent=true" in timer
+        assert service in prunehost.succeed(
+            "systemctl show restic-stop-before-sleep.service --property=ExecStart --value"
+        )
+        assert "130" in prunehost.succeed(
+            f"systemctl show {service} --property=SuccessExitStatus --value"
+        ).split()
+
+    with subtest("manual S3 pruning works without the scheduled job"):
+        machine.succeed(f"{legacy} backup --time '2020-01-01 00:00:00' /etc/restic-test-data")
+        snapshots_command = "restic-default --backend=s3 --json snapshots"
+        assert len(json.loads(machine.succeed(snapshots_command))) == 2
+        machine.succeed("restic-default --backend=s3 forget --prune --keep-last 1")
+        assert json.loads(machine.succeed(snapshots_command)) == s3
 
     with subtest(
         "restic-backups-default treats exit code 130 (restic's graceful response to being stopped) as success"

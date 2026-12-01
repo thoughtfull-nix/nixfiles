@@ -4,75 +4,34 @@ let
   inherit (lib)
     mkIf
     mkOption
-    optionalString
     types
     ;
-  useR2 = cfg.r2.credentialsFile != null;
-  hasCredentials = useR2 || cfg.awsCredentialsFile != null;
-  # Nix's AWS credential chain prefers environment variables over a named
-  # profile, so the daemon can only hold one cache's keys: R2 replaces S3.
-  secretName = if useR2 then "nix-cache-r2-credentials" else "nix-cache-credentials";
 in
 {
-  config = mkIf (cfg.enable && hasCredentials) {
-    age.secrets.${secretName} = {
-      file = if useR2 then cfg.r2.credentialsFile else cfg.awsCredentialsFile;
+  config = mkIf (cfg.enable && cfg.r2.credentialsFile != null) {
+    age.secrets.nix-cache-r2-credentials = {
+      file = cfg.r2.credentialsFile;
       mode = "0440";
     };
     nix.settings = {
       extra-substituters = [
         # S3 stores default to priority 0, ahead of cache.nixos.org (40).
-        "s3://${cfg.store.bucket}?${optionalString useR2 "endpoint=${cfg.store.endpoint}&"}region=${cfg.store.region}&priority=50"
+        "s3://${cfg.r2.bucket}?endpoint=${cfg.r2.endpoint}&region=auto&priority=50"
       ];
       extra-trusted-public-keys = [ cfg.publicKey ];
     };
-    systemd.services.nix-daemon.serviceConfig.EnvironmentFile = cfg.store.credentialsPath;
-    thoughtfull.binaryCache.store = {
-      bucket = if useR2 then cfg.r2.bucket else cfg.bucket;
-      credentialsPath = config.age.secrets.${secretName}.path;
-      endpoint = if useR2 then cfg.r2.endpoint else "";
-      region = if useR2 then "auto" else cfg.region;
-    };
+    systemd.services.nix-daemon.serviceConfig.EnvironmentFile =
+      config.age.secrets.nix-cache-r2-credentials.path;
   };
 
   options.thoughtfull.binaryCache = {
-    awsCredentialsFile = mkOption {
-      default = null;
-      description = ''
-        Path to an age-encrypted file in `EnvironmentFile` format (one
-        `KEY=value` pair per line) containing this host's own read-only AWS
-        credentials for the cache bucket:
-
-        ```
-        AWS_ACCESS_KEY_ID=AKIA...
-        AWS_SECRET_ACCESS_KEY=...
-        AWS_DEFAULT_REGION=us-east-1
-        ```
-
-        Each host has its own IAM access key and its own encrypted file
-        (typically `./<host>/secrets/nix-cache-credentials.age`), so
-        that revoking or rotating one host's key doesn't affect the others.
-        Set this once the operator has generated a `<host>` IAM
-        access key for this host and run `nixfiles secret encrypt <host>
-        nix-cache-credentials`.
-
-        Ignored when `r2.credentialsFile` is set.
-      '';
-      type = types.nullOr types.path;
-    };
-    bucket = mkOption {
-      default = "thoughtfull-nix-cache";
-      description = "Name of the S3 bucket holding the cache.";
-      type = types.str;
-    };
     enable = mkOption {
       default = true;
       description = ''
-        Enable the binary cache as an S3 substituter on this host.
+        Enable the Cloudflare R2 binary cache on this host.
 
-        Has no effect unless `awsCredentialsFile` or `r2.credentialsFile` is
-        also set. Disable on installer/bootstrap images that don't yet have a
-        committed credentials file.
+        Requires `r2.credentialsFile`. Installer and bootstrap images can
+        leave credentials unset.
       '';
       type = types.bool;
     };
@@ -111,36 +70,14 @@ in
           AWS_SECRET_ACCESS_KEY=...
           ```
 
-          Typically `./<host>/secrets/nix-cache-r2-credentials.age`. When
-          set, the host uses the R2 cache instead of the S3 one.
+          Typically `./<host>/secrets/nix-cache-r2-credentials.age`.
         '';
         type = types.nullOr types.path;
       };
       endpoint = mkOption {
         default = "b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com";
         description = "S3 API endpoint (host name) of the Cloudflare account holding the R2 bucket.";
-        type = types.str;
-      };
-    };
-    region = mkOption {
-      default = "us-east-1";
-      description = "AWS region containing the cache bucket.";
-      type = types.str;
-    };
-    store = mkOption {
-      description = "The cache this host uses: R2 if configured, otherwise S3.";
-      internal = true;
-      readOnly = true;
-      type = types.submodule {
-        options = {
-          bucket = mkOption { type = types.str; };
-          credentialsPath = mkOption { type = types.str; };
-          endpoint = mkOption {
-            description = "Custom S3 endpoint host name, or empty for AWS S3.";
-            type = types.str;
-          };
-          region = mkOption { type = types.str; };
-        };
+        type = types.nonEmptyStr;
       };
     };
   };

@@ -4,31 +4,11 @@ This document describes how the `thoughtfull-nix` fleet upgrades itself. For
 operational procedures (provisioning, rotations, debugging), see
 [`binary-cache-runbook.md`](./binary-cache-runbook.md).
 
-## Migration to Cloudflare R2 (in progress)
+## Cloudflare R2
 
-The cache is moving from AWS S3 to Cloudflare R2. Nearly all of the S3 bill was
-egress (about 23 GB/day of reads at $0.09/GB); R2 has no egress charge and
-speaks the S3 API, so the design below is unchanged apart from where the bucket
-lives. During the move:
-
-- CI pushes every closure and `latest.json` to **both** buckets
-  (`.github/scripts/push-to-cache.bash` runs once per cache): S3 first, so an
-  R2 failure fails the job without holding back hosts still on S3. The R2
-  bucket is `thoughtfull-nix-cache-r2`; it can't share the S3 bucket's name,
-  because Nix's local narinfo cache keys a cache by bucket name alone.
-- CI reads R2 first (`priority=50`) and S3 only as a fallback (`priority=55`).
-  On runners, both caches authenticate from one shared credentials file: S3
-  through the `default` profile (GitHub OIDC), R2 through an `r2` profile
-  holding an R2 API token.
-- Each host switches from S3 to R2 once its
-  `thoughtfull.binaryCache.r2.credentialsFile` is committed. A host uses one
-  cache or the other, never both: Nix's AWS credential chain prefers
-  environment variables over a named profile, and the host's credentials reach
-  `nix-daemon` as environment variables.
-- Once every host uses R2, remove the S3 bucket, the S3 options, the IAM
-  roles and users, and the S3 half of each workflow.
-
-See runbook section 15 for the steps.
+CI publishes system closures, host pointers, and flake check outputs to
+`thoughtfull-nix-cache-r2`. Cloudflare R2 speaks the S3 API, so Nix uses an
+`s3://` store URI with the Cloudflare endpoint and the `auto` region.
 
 ## Goals
 
@@ -39,9 +19,8 @@ Hosts in the fleet are upgraded daily without:
   `tislit` is unhappy).
 - Operating a separate build server (no EC2 instance to keep alive).
 
-GitHub Actions is the trusted builder. AWS S3 is the only piece of cloud
-infrastructure. Every host pulls a pre-built, signed system closure directly
-from S3 once a day.
+GitHub Actions is the trusted builder. Every host pulls a pre-built, signed
+system closure directly from Cloudflare R2 once a day.
 
 ## Topology
 
@@ -50,29 +29,27 @@ from S3 once a day.
 │ GitHub Actions  (.github/workflows/build-and-push.yml)            │
 │   daily cron, push-to-main, workflow_dispatch                     │
 │   matrix: aegle + hydor (x86_64), buna + tislit (aarch64)         │
-│                                                                    │
-│   1. nix-installer-action with KRYPTONIX_ACCESS_TOKEN              │
-│      + extra-substituters s3://… (incremental builds)              │
-│   2. Assume NixCacheWriter via GitHub OIDC                         │
-│      + pass the session to nix-daemon                              │
-│   3. nix build --override-input nixpkgs <branch tip>               │
-│        .#nixosConfigurations.${host}.config.system.build.toplevel  │
-│   4. nix store sign --recursive --key-file (CACHE_SIGNING_KEY)     │
-│   5. nix copy --to "s3://bucket?…&secret-key=…" $out               │
-│   6. write latest.json + aws s3 cp to hosts/${host}/latest.json    │
+│                                                                   │
+│   1. nix-installer-action with KRYPTONIX_ACCESS_TOKEN             │
+│      + extra-substituters s3://… (incremental builds)             │
+│   2. Configure the R2 profile for the runner and nix-daemon       │
+│   3. nix build using the pinned nixpkgs revision                  │
+│        .#nixosConfigurations.${host}.config.system.build.toplevel │
+│   4. push-to-cache.bash uploads signed paths to R2                │
+│   5. write latest.json + aws s3 cp to hosts/${host}/latest.json   │
 └───────────────────────────────────────────────────────────────────┘
-                              │ HTTPS (OIDC role, write+read)
+                              │ HTTPS (CI R2 writer token)
                               ▼
                   ┌─────────────────────────┐
-                  │ AWS S3: thoughtfull-    │
-                  │   nix-cache (private)   │
+                  │ Cloudflare R2           │
+                  │ thoughtfull-nix-cache-r2│
                   │   /<hash>.narinfo       │
                   │   /nar/...              │
                   │   /nix-cache-info       │
                   │   /hosts/${host}/       │
                   │       latest.json       │
                   └─────────────────────────┘
-                              │ HTTPS (IAM user <host>, read-only)
+                              │ HTTPS (per-host R2 read token)
                               ▼
                   ┌─────────────────────────┐
                   │ NixOS hosts             │  daily systemd timer
@@ -91,46 +68,20 @@ by every host. The bucket being private is only a *confidentiality* control
 safe to *trust* but would leak hostnames, software versions, and config
 shape.
 
-Three least-privilege AWS identities:
+The R2 tokens are scoped to the cache bucket:
 
-- `NixCacheWriter`: IAM role with `s3:PutObject`, `s3:GetObject`,
-  and `s3:ListBucket`. Its OIDC trust policy only accepts GitHub Actions
-  tokens for this repository's `main` branch, or for jobs in the
-  `nix-cache-writer` environment, which deploys only from `main`.
-  `build-and-push.yml` assumes it
-  through `aws-actions/configure-aws-credentials`.
-- `NixCacheReader`: IAM role with `s3:GetObject` and `s3:ListBucket`.
-  `flake-check.yml` and the Pages build assume it through GitHub OIDC. Its
-  trust policy accepts this repository's `main` and `pull_request` subjects.
-- `<host>`: read-only IAM user, with `s3:GetObject` and
-  `s3:ListBucket`, created **once per host** rather than shared. Each host's
-  long-lived credentials live in its own
-  `nixosConfigurations/<host>/secrets/nix-cache-credentials.age`,
-  encrypted so only that host's own SSH key (plus the master keys) can
-  decrypt it, then decrypted by agenix into `EnvironmentFile`-format and
-  supplied to `nix-daemon` and to the `system-pull` systemd unit. Because
-  each host holds a distinct access key, revoking or rotating one host's
-  credentials has no effect on the others.
+- Main-branch publishing jobs receive an Object Read & Write token from the
+  `nix-cache-writer` GitHub environment. Flake Check pull requests and Pages
+  use an Object Read only token. Pull requests without secrets use public
+  substituters.
+- Each host has an Object Read only token in its own
+  `nixosConfigurations/<host>/secrets/nix-cache-r2-credentials.age`,
+  encrypted to that host and the master keys. The Nix daemon loads the
+  decrypted file, and `system-pull` loads it for the fetch and realise commands.
 
-GitHub Actions stores no long-lived AWS access keys. Jobs request a GitHub
-OIDC token using `id-token: write`, exchange it with AWS STS, and receive
-temporary role credentials for that job. The writer and reader role
-identifiers are non-secret workflow configuration.
-
-The credentials action writes the temporary session to the runner's
-mode-`0600` default AWS profile without exporting credential environment
-variables. Each workflow copies that profile to a root-only file under
-`/run`, points `nix-daemon.service` at it with
-`AWS_SHARED_CREDENTIALS_FILE`, and restarts the daemon. Build and Push
-refreshes both copies after the build, but only on the aarch64 matrix leg,
-since that's the one long enough to occasionally outlast the default one-hour
-STS session; the x86_64 hosts build well within it. An `always()` cleanup
-step removes both credential files when the job finishes.
-
-The reader trust policy deliberately authorizes the repository's
-`pull_request` subject. PR jobs can therefore read the private cache but
-cannot modify it. Keep the writer role restricted to `main`; broadening
-its subject would allow proposed workflow code to obtain `s3:PutObject`.
+CI installs the token in the runner's `r2` profile and passes a root-only copy
+of the credentials file to `nix-daemon` via `AWS_SHARED_CREDENTIALS_FILE`.
+A cleanup step removes both copies when the job finishes.
 
 The signing key lives in two places:
 
@@ -148,35 +99,25 @@ material.
 ## Data flow per daily run
 
 1. GitHub Actions matrix triggers at 02:00 UTC (and on every push to `main`).
-2. Each matrix job exchanges its GitHub OIDC token for temporary credentials
-   from the `NixCacheWriter` role and passes them to the Nix daemon.
+2. Each matrix job configures the `r2` writer profile for the runner and
+   the Nix daemon.
 3. Each matrix job builds
    `.#nixosConfigurations.<host>.config.system.build.toplevel` against
    whatever `nixpkgs` revision `flake.lock` currently pins (see
    `update-nixpkgs.yml` below for how that revision advances).
-4. The build step uses the S3 cache itself as an additional substituter
-   (`extra-substituters` in the installer config), so already-pushed paths
-   are downloaded instead of rebuilt. The S3 URL is given an explicit
-   `priority=50` so it's only used when `cache.nixos.org` (priority 40,
-   lower wins) doesn't have a path (see the note below on why that
-   explicit priority matters). The configured upstream caches provide their
-   respective build products.
-5. The job refreshes its OIDC session and the daemon's credentials after the
-   build.
-6. `nix store sign --recursive` signs the closure with the private signing
-   key.
-7. `nix copy --to s3://bucket?…` uploads any newly built NARs + narinfos
-   (existing paths are no-ops).
-8. `aws s3 cp` atomically writes
-   `hosts/<host>/latest.json = {storePath, gitRev, builtAt}` with
-   `Cache-Control: no-cache`.
-9. At 03:00 UTC (headless) / 12:00 local (graphical), the `system-pull.timer`
+4. The build step downloads existing paths from the configured substituters.
+   Nix tries `cache.nixos.org` (priority 40) before R2 (priority 50).
+5. `push-to-cache.bash` stages signed NARs and narinfos for paths missing
+   from both R2 and `cache.nixos.org`, then uploads them to R2.
+6. `aws s3 cp` writes `hosts/<host>/latest.json` to R2 with `storePath`,
+   `gitRev`, and `builtAt`, and sets `Cache-Control: no-cache`.
+7. At 03:00 UTC (headless) / 12:00 local (graphical), the `system-pull.timer`
    on each host fires. The script `pkgs.thoughtfull.system-pull`:
    - Fetches `hosts/<hostname>/latest.json` with `aws s3 cp`.
    - Compares the target `storePath` with `readlink /run/current-system`;
      exits early if equal.
    - `nix-store --realise <storePath>` (substituter fetches signed NAR from
-     S3, signature verified against the trusted public key).
+     R2, signature verified against the trusted public key).
    - `nix-env -p /nix/var/nix/profiles/system --set <storePath>` registers
      the generation so `nixos-rebuild list-generations` and rollback work.
    - `<storePath>/bin/switch-to-configuration switch` activates it.
@@ -202,7 +143,7 @@ nixpkgs packages `cache.nixos.org` already carries for free. That's the
 actual root cause of the August 2026 egress spike, not a stale pin or a
 too-fresh one. Setting `priority=50` on the S3 URL (any value above 40)
 fixes it directly: `cache.nixos.org` wins whenever both have a path, and
-S3 remains the fallback for derivations unique to this flake (custom
+R2 remains the fallback for derivations unique to this flake (custom
 packages, host-specific units) that no public cache ever sees.
 
 `build-and-push.yml` and `flake-check.yml` also no longer
@@ -225,15 +166,15 @@ revision would show up as that job failing.
 - `/etc/ssh/ssh_host_ed25519_key` (or `/persistent/etc/ssh/ssh_host_ed25519_key`
   on impermanence-enabled hosts)—agenix identity for decrypting `.age`
   files at activation.
-- `/run/agenix/nix-cache-credentials`—decrypted IAM credentials,
+- `/run/agenix/nix-cache-r2-credentials`—decrypted R2 credentials,
   referenced as `EnvironmentFile` by `nix-daemon` and `system-pull`.
 - `/nix/var/nix/profiles/system`—generation pointer updated by `system-pull`.
 - `/run/current-system`—symlink to the active generation.
 
-## S3 bucket layout
+## R2 bucket layout
 
 ```
-s3://thoughtfull-nix-cache/
+s3://thoughtfull-nix-cache-r2/
 ├── nix-cache-info               # written by `nix copy --to s3://…`
 ├── <hash>.narinfo               # one per store path
 ├── nar/<hash>.nar.xz            # NAR blobs
@@ -255,17 +196,6 @@ simply retained; if the bucket ever needs trimming, keep whatever the current
 
 ## Why no EC2 server
 
-Earlier drafts of this design used a dedicated EC2 instance running
-`harmonia` (or `nginx` proxying S3). Estimated cost ~$24/month for a
-properly sized instance + EBS volume + bandwidth. The current S3-direct
-design costs ~$5–7/month (storage + egress only) and removes:
-
-- An always-on instance to keep updated and patched.
-- A DNS record + ACME / Let's Encrypt cert.
-- A long-running daemon (`harmonia` / `nginx`) to monitor.
-- An EBS volume to size + grow + snapshot.
-
-Tradeoff: every host still needs its own long-lived AWS IAM credential.
-Rotating one host's key requires agenix re-encryption and a deploy to that
-host only (see runbook); other hosts are unaffected. CI uses short-lived
-OIDC role sessions and has no AWS key rotation procedure.
+GitHub Actions builds the closures and R2 serves them directly. The pipeline
+needs no cache server, DNS record, TLS certificate, or server-side Nix store
+maintenance. Each host authenticates with its own read-only token.

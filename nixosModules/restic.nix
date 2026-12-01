@@ -46,19 +46,10 @@ let
     "--keep-weekly 5"
     "--keep-monthly 12"
     "--keep-yearly 75"
-    # restic's default --max-unused 5% makes forget/prune repack nearly every
-    # run (each expiring snapshot pushes waste back over the ceiling), which is
-    # expensive against S3: repacking downloads whole packs to reclaim a few
-    # percent of garbage, at roughly 4x the $/GB of just leaving that garbage in
-    # place as storage. 20% lets waste build up between repacks instead.
+    # Allow some unused space to accumulate so pruning repacks less often.
     "--max-unused 20%"
   ];
   defaultR2EnvironmentFile = ../nixosConfigurations/shared/secrets/restic-r2-environment.age;
-  s3Repository = {
-    environmentFile = resticEnvironment.path;
-    passwordFile = resticPassword.path;
-    repositoryFile = resticRepository.path;
-  };
   r2Repository = {
     # A mandatory EnvironmentFile makes missing credentials fail visibly.
     environmentFile =
@@ -67,6 +58,7 @@ let
   };
   # With no paths, the upstream module runs forget --prune without a backup.
   pruneJob = {
+    createWrapper = false;
     paths = [ ];
     pruneOpts = pruneOptions;
     timerConfig = {
@@ -74,10 +66,7 @@ let
       Persistent = true;
     };
   };
-  pruneServices = optionals prune.enable [
-    "restic-backups-prune"
-    "restic-backups-prune-r2"
-  ];
+  pruneServices = optionals prune.enable [ "restic-backups-prune-r2" ];
   resticServices = [ "restic-backups-default" ] ++ pruneServices;
   restic = getExe config.services.restic.backups.default.package;
   resticDefault = pkgs.writeShellScriptBin "restic-default" ''
@@ -103,8 +92,25 @@ let
         RESTIC_CACHE_DIR=/var/cache/restic-backups-default
         ;;
       s3)
-        source ${escapeShellArg s3Repository.environmentFile}
-        RESTIC_REPOSITORY_FILE=${escapeShellArg s3Repository.repositoryFile}
+        # Accept common global switches before the command. Other options can
+        # follow the command, where Restic parses them.
+        args=("$@")
+        while true; do
+          case "''${1-}" in
+            --json|--no-cache|--no-lock|--quiet|-q|-v|-vv|--verbose|--verbose=*) shift ;;
+            *) break ;;
+          esac
+        done
+        case "''${1-}" in
+          cat|check|diff|dump|find|forget|help|list|ls|mount|prune|restore|snapshots|stats|version|-h|--help) ;;
+          *)
+            printf 'Use the S3 repository for recovery and retention. Run backups against R2.\n' >&2
+            exit 2
+            ;;
+        esac
+        set -- "''${args[@]}"
+        source ${escapeShellArg resticEnvironment.path}
+        RESTIC_REPOSITORY_FILE=${escapeShellArg resticRepository.path}
         RESTIC_CACHE_DIR=/var/cache/restic-backups-prune
         ;;
       *)
@@ -151,8 +157,7 @@ in
       };
     }
     // optionalAttrs prune.enable {
-      prune = s3Repository // pruneJob;
-      prune-r2 = r2Repository // pruneJob // { createWrapper = false; };
+      prune-r2 = r2Repository // pruneJob;
     };
     # restic exits 130 when terminated by SIGINT/SIGTERM (e.g. by
     # restic-stop-before-sleep below); don't treat that as a failure.
@@ -180,8 +185,8 @@ in
     environmentFile = mkOption {
       default = ../nixosConfigurations/shared/secrets/restic-environment.age;
       description = ''
-        Age-encrypted file containing the credentials to access the legacy S3 repository, in the format of an
-        EnvironmentFile as described by {manpage}systemd.exec(5)
+        Age-encrypted credentials for reading and pruning the legacy S3 repository, in the format
+        of an EnvironmentFile as described by {manpage}systemd.exec(5).
       '';
       type = nullOr path;
     };
@@ -207,7 +212,7 @@ in
       type = nullOr path;
     };
     prune.enable = mkEnableOption ''
-      daily restic {command}`forget --prune` jobs for both repositories.
+      the daily restic {command}`forget --prune` job for the R2 repository.
       Enable this on exactly one always-on host. The R2 backup runs hourly.
     '';
     r2.environmentFile = mkOption {

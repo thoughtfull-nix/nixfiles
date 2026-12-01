@@ -18,7 +18,6 @@ jobs:
     environment: ${{ github.event_name == 'push' && 'nix-cache-writer' || '' }}
     permissions:
       contents: read
-      id-token: write
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -28,17 +27,11 @@ jobs:
           extra-conf: |
             trusted-users = root runner
             access-tokens = github.com=${{ secrets.KRYPTONIX_ACCESS_TOKEN }}
-            extra-substituters = s3://thoughtfull-nix-cache-r2?endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com&region=auto&profile=r2&priority=50 s3://thoughtfull-nix-cache?region=us-east-1&priority=55 https://cache.numtide.com https://devenv.cachix.org
+            extra-substituters = ${{ (github.event_name == 'push' && secrets.R2_CACHE_WRITER_ACCESS_KEY_ID || secrets.R2_CACHE_READER_ACCESS_KEY_ID) != '' && 's3://thoughtfull-nix-cache-r2?endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com&region=auto&profile=r2&priority=50' || '' }} https://cache.numtide.com https://devenv.cachix.org
             extra-trusted-public-keys = nix-cache.thoughtfull.systems-1:kN4M+h0QLcDpQksBsFNtE9t6+bLa/s4axEWYpDmz2ag= niks3.numtide.com-1:DTx8wZduET09hRmMtKdQDxNNthLQETkc/yaX7M4qK0g= devenv.cachix.org-1:w1cLUi8dv3hnoSPGAuibQv+f9TZLr6cv/Hm9XgU50cw=
-      - name: Configure Nix daemon AWS credentials
-        uses: ./.github/actions/configure-nix-daemon-aws-creds
+      - name: Configure Nix daemon R2 credentials
+        uses: ./.github/actions/configure-nix-daemon-r2
         with:
-          # Only `push` runs (to main) get write access, so a pull_request build can
-          # never poison the cache; PRs stay read-only and benefit from what main
-          # last pushed.
-          role-to-assume: >-
-            arn:aws:iam::481411455398:role/NixCache${{
-            github.event_name == 'push' && 'Writer' || 'Reader' }}
           r2-access-key-id: >-
             ${{ github.event_name == 'push'
             && secrets.R2_CACHE_WRITER_ACCESS_KEY_ID
@@ -51,7 +44,7 @@ jobs:
         run: nix develop --no-pure-eval --command devenv test
       - name: Run flake check
         run: nix flake check --no-pure-eval
-      - name: Push check outputs to cache
+      - name: Push check outputs to R2
         if: github.event_name == 'push'
         run: |
           set -euo pipefail
@@ -64,11 +57,8 @@ jobs:
           )
           installables=("${names[@]/#/.#checks.x86_64-linux.}")
           nix copy --to \
-            "s3://thoughtfull-nix-cache?region=us-east-1&secret-key=/tmp/sign.key" \
-            "${installables[@]}"
-          nix copy --to \
             "s3://thoughtfull-nix-cache-r2?endpoint=b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com&region=auto&profile=r2&secret-key=/tmp/sign.key" \
             "${installables[@]}"
-      - name: Remove AWS credential files
+      - name: Remove R2 credential files
         if: always()
-        uses: ./.github/actions/cleanup-nix-daemon-aws-creds
+        uses: ./.github/actions/cleanup-nix-daemon-r2

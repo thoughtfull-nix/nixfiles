@@ -49,7 +49,7 @@ let
     { ... }:
     {
       thoughtfull.ec2.enable = true;
-      thoughtfull.binaryCache.awsCredentialsFile = builtins.toFile "nix-cache-credentials" "AWS_ACCESS_KEY_ID=test\n";
+      thoughtfull.binaryCache.r2.credentialsFile = builtins.toFile "nix-cache-r2-credentials" "AWS_ACCESS_KEY_ID=test\n";
     }
   );
 

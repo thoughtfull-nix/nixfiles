@@ -2,7 +2,7 @@
 # verifying the timer schedule, the unit's ExecStart/X-StopOnRemoval/
 # EnvironmentFile wiring, the nix.conf substituter/trusted-key wiring, and the
 # generated script's credential handling (dotenvy scoping, no sourcing, no
-# systemd-run, bucket/region/creds-path baked in).
+# systemd-run, bucket/endpoint/creds-path baked in).
 #
 # A VM boot was considered and rejected: none of the above depends on
 # system-pull actually running -- every assertion here reads either plain
@@ -16,7 +16,16 @@ let
   inherit (self.inputs.nixpkgs.lib) nixosSystem;
   stubs = import ./stubs.nix;
 
+  r2Endpoint = "0123abcd.r2.cloudflarestorage.com";
   commonModules = [
+    {
+      thoughtfull.binaryCache.r2 = {
+        credentialsFile = lib.mkDefault (
+          builtins.toFile "fake-r2-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n"
+        );
+        endpoint = r2Endpoint;
+      };
+    }
     { nixpkgs.overlays = [ self.overlays.thoughtfull ]; }
     ../nixosModules/binary-cache.nix
     ../nixosModules/system-pull.nix
@@ -32,77 +41,12 @@ let
       modules = commonModules ++ [ extraModule ];
     };
 
-  # Credentials configured, default `enable` propagates to true.
-  headless = mkEval (
-    { pkgs, ... }:
-    {
-      thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-    }
-  );
-  graphical = mkEval (
-    { pkgs, ... }:
-    {
-      thoughtfull.graphical.enable = true;
-      thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-    }
-  );
-  # No credentials => systemPull default is false, no timer/service.
-  noCredentials = mkEval { thoughtfull.binaryCache.awsCredentialsFile = null; };
-  # NetworkManager explicitly enabled (e.g. hydor via graphical.nix): nm-online
-  # is guaranteed to be installed, so the live connectivity check should apply.
-  # `headless` deliberately leaves NetworkManager off (its default), standing
-  # in for hosts like tislit -- rpi4.nix forces networkmanager.enable = false
-  # and useNetworkd = true, so nm-online is never installed there and
-  # referencing it unconditionally would make every system-pull run fail.
-  networkManager = mkEval (
-    { pkgs, ... }:
-    {
-      networking.networkmanager.enable = true;
-      thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-    }
-  );
-  # Mid-migration host: R2 credentials committed alongside the old S3 ones.
-  # R2 replaces S3 on this host rather than running beside it, because Nix's
-  # AWS credential chain prefers environment variables over a named profile, so
-  # the daemon can only hold one cache's keys at a time.
-  r2Endpoint = "0123abcd.r2.cloudflarestorage.com";
-  r2 = mkEval (
-    { pkgs, ... }:
-    {
-      thoughtfull.binaryCache = {
-        awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-        r2 = {
-          credentialsFile = pkgs.writeText "fake-r2-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-          endpoint = r2Endpoint;
-        };
-      };
-    }
-  );
-  # Host with only R2 credentials (after the S3 ones are dropped).
-  r2Only = mkEval (
-    { pkgs, ... }:
-    {
-      thoughtfull.binaryCache.r2 = {
-        credentialsFile = pkgs.writeText "fake-r2-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-        endpoint = r2Endpoint;
-      };
-    }
-  );
-  # Host overriding the default GC retention window.
-  customRetention = mkEval (
-    { pkgs, ... }:
-    {
-      thoughtfull.systemPull.gcDeleteOlderThan = "30d";
-      thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-    }
-  );
-  countRetention = mkEval (
-    { pkgs, ... }:
-    {
-      thoughtfull.systemPull.gcKeepGenerations = 2;
-      thoughtfull.binaryCache.awsCredentialsFile = pkgs.writeText "fake-creds" "AWS_ACCESS_KEY_ID=x\nAWS_SECRET_ACCESS_KEY=y\n";
-    }
-  );
+  headless = mkEval { };
+  graphical = mkEval { thoughtfull.graphical.enable = true; };
+  noCredentials = mkEval { thoughtfull.binaryCache.r2.credentialsFile = null; };
+  networkManager = mkEval { networking.networkmanager.enable = true; };
+  customRetention = mkEval { thoughtfull.systemPull.gcDeleteOlderThan = "30d"; };
+  countRetention = mkEval { thoughtfull.systemPull.gcKeepGenerations = 2; };
 
   headlessUnit = headless.config.systemd.services.system-pull;
   headlessTimer = headless.config.systemd.timers.system-pull.timerConfig;
@@ -125,10 +69,6 @@ let
     ) countRetention.config.environment.systemPackages
   );
   countRetentionScript = builtins.readFile "${countRetentionPkg}/bin/system-pull";
-  r2Pkg = lib.head (
-    builtins.filter (p: (p.name or "") == "system-pull") r2.config.environment.systemPackages
-  );
-  r2Script = builtins.readFile "${r2Pkg}/bin/system-pull";
   r2Substituter = "s3://thoughtfull-nix-cache-r2?endpoint=${r2Endpoint}&region=auto&priority=50";
   s3Substituters =
     cfg: lib.filter (lib.hasPrefix "s3://") (cfg.nix.settings.extra-substituters or [ ]);
@@ -214,60 +154,30 @@ let
       ok = !(lib.hasInfix "dotenvy" switchLine);
     }
     {
-      name = "bucket, region, and credentials path are baked into the script";
+      name = "R2 bucket, endpoint, and credentials path are baked into the script";
       ok =
-        lib.hasInfix ''bucket="thoughtfull-nix-cache"'' script
-        && lib.hasInfix ''region="us-east-1"'' script
-        && lib.hasInfix ''creds_file="/run/agenix/nix-cache-credentials"'' script;
+        lib.hasInfix ''bucket="thoughtfull-nix-cache-r2"'' code
+        && lib.hasInfix ''endpoint="${r2Endpoint}"'' code
+        && lib.hasInfix ''creds_file="/run/agenix/nix-cache-r2-credentials"'' code
+        && lib.hasInfix ''--region auto --endpoint-url "https://''${endpoint}"'' code;
     }
     {
-      name = "nix.conf gets s3:// substituter (ranked after cache.nixos.org) and trusted public key";
+      name = "R2 is the only s3:// substituter, ranked after cache.nixos.org";
       ok =
-        lib.elem "s3://thoughtfull-nix-cache?region=us-east-1&priority=50" headless.config.nix.settings.extra-substituters
+        s3Substituters headless.config == [ r2Substituter ]
         && lib.any (
           k: lib.hasPrefix "nix-cache.thoughtfull.systems-1:" k
         ) headless.config.nix.settings.extra-trusted-public-keys;
     }
     {
-      name = "S3 host: pointer is fetched from AWS S3, not a custom endpoint";
-      ok = !(lib.hasInfix "--endpoint-url" code);
-    }
-    {
-      name = "S3 host: nix-daemon gets the S3 credentials";
+      name = "nix-daemon gets the R2 credentials";
       ok =
         headless.config.systemd.services.nix-daemon.serviceConfig.EnvironmentFile
-        == "/run/agenix/nix-cache-credentials";
-    }
-    {
-      name = "R2 host: R2 is the only s3:// substituter, ranked after cache.nixos.org";
-      ok = s3Substituters r2.config == [ r2Substituter ];
-    }
-    {
-      name = "R2 host: nix-daemon gets the R2 credentials, not the S3 ones";
-      ok =
-        r2.config.systemd.services.nix-daemon.serviceConfig.EnvironmentFile
         == "/run/agenix/nix-cache-r2-credentials";
     }
     {
-      name = "R2 host: R2 credentials secret is declared";
-      ok = r2.config.age.secrets ? nix-cache-r2-credentials;
-    }
-    {
-      name = "R2 host: bucket, region, endpoint, and R2 credentials path are baked into the script";
-      ok =
-        lib.hasInfix ''bucket="thoughtfull-nix-cache-r2"'' r2Script
-        && lib.hasInfix ''region="auto"'' r2Script
-        && lib.hasInfix ''endpoint="${r2Endpoint}"'' r2Script
-        && lib.hasInfix ''creds_file="/run/agenix/nix-cache-r2-credentials"'' r2Script;
-    }
-    {
-      name = "R2 host: pointer is fetched from the R2 endpoint";
-      ok = lib.hasInfix "--endpoint-url" r2Script;
-    }
-    {
-      name = "R2-only host: system-pull is enabled and R2 is the substituter";
-      ok =
-        r2Only.config.systemd.timers ? system-pull && s3Substituters r2Only.config == [ r2Substituter ];
+      name = "R2 credentials secret is declared";
+      ok = headless.config.age.secrets ? nix-cache-r2-credentials;
     }
     {
       name = "no credentials: no system-pull timer or service";

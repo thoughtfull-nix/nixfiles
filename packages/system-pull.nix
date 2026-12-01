@@ -18,18 +18,15 @@ makeOverridable
       hostname-debian,
       jq,
       nix,
-      region,
     }:
     writeFileScriptBin {
       name = "system-pull";
       replacements = {
         aws = "${awscli2}/bin/aws";
         bash = "${bash}/bin/bash";
-        inherit bucket region;
+        inherit bucket endpoint;
         credentials_file = credentialsFile;
         dotenvy = "${dotenvy}/bin/dotenvy";
-        inherit endpoint;
-        endpoint_url_option = optionalString (endpoint != "") "--endpoint-url https://${endpoint}";
         gc_delete_older_than = gcDeleteOlderThan;
         gc_keep_generations = optionalString (gcKeepGenerations != null) (toString gcKeepGenerations);
         hostname = "${hostname-debian}/bin/hostname";
@@ -52,13 +49,9 @@ makeOverridable
       jq
       nix
       ;
-    # Defaults match thoughtfull.binaryCache; the system-pull module overrides
-    # these with the host's actual configuration.
-    bucket = "thoughtfull-nix-cache";
-    credentialsFile = "/run/agenix/nix-cache-credentials";
-    # Empty for AWS S3; the host name of an S3-compatible service otherwise.
-    endpoint = "";
+    bucket = "thoughtfull-nix-cache-r2";
+    credentialsFile = "/run/agenix/nix-cache-r2-credentials";
+    endpoint = "b30a077973116cb29704517678c5f5a6.r2.cloudflarestorage.com";
     gcDeleteOlderThan = "14d";
     gcKeepGenerations = null;
-    region = "us-east-1";
   }

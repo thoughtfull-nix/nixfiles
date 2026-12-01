@@ -13,15 +13,13 @@ let
     mkOption
     types
     ;
-  hasCredentials =
-    binaryCache.enable
-    && (binaryCache.awsCredentialsFile != null || binaryCache.r2.credentialsFile != null);
+  hasCredentials = binaryCache.enable && binaryCache.r2.credentialsFile != null;
   # Bake the host's cache location and credentials path into the script so it
   # runs with no arguments.
   system-pull = pkgs.thoughtfull.system-pull.override {
-    inherit (binaryCache.store) bucket endpoint region;
+    inherit (binaryCache.r2) bucket endpoint;
     inherit (cfg) gcDeleteOlderThan gcKeepGenerations;
-    credentialsFile = binaryCache.store.credentialsPath;
+    credentialsFile = config.age.secrets.nix-cache-r2-credentials.path;
   };
 in
 {
@@ -31,7 +29,7 @@ in
         assertion = hasCredentials;
         message = ''
           thoughtfull.systemPull requires thoughtfull.binaryCache.enable to
-          be true and thoughtfull.binaryCache.awsCredentialsFile or
+          be true and
           thoughtfull.binaryCache.r2.credentialsFile to be set: the pull
           script needs the binary cache substituter to realise the system
           closure and the same credentials to fetch the pointer file.
@@ -61,7 +59,7 @@ in
       serviceConfig = {
         Type = mkDefault "oneshot";
         User = mkDefault "root";
-        # Deliberately no EnvironmentFile: the AWS credentials are only needed
+        # The R2 credentials are only needed
         # to fetch the pointer and realise the closure, so the script loads
         # them (via dotenvy) scoped to just those two commands. Putting them in
         # the unit environment would expose them to switch-to-configuration and
@@ -135,15 +133,13 @@ in
     };
     enable = mkOption {
       default = hasCredentials;
-      defaultText = "thoughtfull.binaryCache.enable && (thoughtfull.binaryCache.awsCredentialsFile != null || thoughtfull.binaryCache.r2.credentialsFile != null)";
+      defaultText = "thoughtfull.binaryCache.enable && thoughtfull.binaryCache.r2.credentialsFile != null";
       description = ''
         Run `system-pull` daily to fetch the latest signed closure for
         this host from the binary cache and switch to it.
 
-        Defaults to enabled whenever the binary cache is enabled and an
-        `awsCredentialsFile` or `r2.credentialsFile` is configured — i.e. once the operator has
-        committed the encrypted credentials file, every host turns this
-        on automatically (opt-out per host).
+        Defaults to enabled when the binary cache is enabled and
+        `r2.credentialsFile` is configured.
 
         Installer/bootstrap images set this to `false` explicitly.
       '';

@@ -1,14 +1,13 @@
 #!@bash@
 set -euo pipefail
 
-# Pull the latest signed system closure for this host from the S3 (or
-# S3-compatible, such as Cloudflare R2) binary cache and switch to it. Intended to run as root from a systemd timer, but
-# also runnable by hand with sudo. Takes no arguments: the bucket, region, and
-# credentials-file path are baked in at build time by the system-pull module.
+# Pull the latest signed system closure from Cloudflare R2 and switch to it.
+# Run as root from the systemd timer or by hand with sudo. The system-pull
+# module supplies the bucket, endpoint, and credentials path at build time.
 #
 # The credentials file is an agenix-decrypted EnvironmentFile (KEY=value)
-# holding this host's read-only AWS credentials. It is loaded, via dotenvy,
-# into the environment of only the two commands that reach the S3 cache -- the
+# holding this host's read-only R2 credentials. It is loaded, via dotenvy,
+# into the environment of only the two commands that reach the R2 cache -- the
 # pointer fetch and the closure realise -- so the credentials never reach
 # switch-to-configuration or the activation scripts it runs. dotenvy parses the
 # file rather than sourcing it; note it expands $VAR references (systemd's
@@ -17,19 +16,19 @@ set -euo pipefail
 #
 # The realise needs the credentials directly: system-pull runs as root, whose
 # `auto` store realises in-process rather than through nix-daemon, so
-# `nix-store --realise` substitutes from the S3 cache in this process and the
+# `nix-store --realise` substitutes from the R2 cache in this process and the
 # daemon's own EnvironmentFile (see binary-cache.nix) does not apply to it.
 
 bucket="@bucket@"
-region="@region@"
 endpoint="@endpoint@"
 creds_file="@credentials_file@"
 hostname=$(@hostname@)
 
 pointer_url="s3://${bucket}/hosts/${hostname}/latest.json"
-echo "system-pull: fetching ${pointer_url}${endpoint:+ from ${endpoint}}"
+echo "system-pull: fetching ${pointer_url} from ${endpoint}"
 
-pointer=$(@dotenvy@ -f "${creds_file}" @aws@ s3 cp "${pointer_url}" - --region "${region}" @endpoint_url_option@)
+pointer=$(@dotenvy@ -f "${creds_file}" @aws@ s3 cp "${pointer_url}" - \
+  --region auto --endpoint-url "https://${endpoint}")
 target=$(printf '%s\n' "${pointer}" | @jq@ -r '.storePath')
 
 if [[ -z ${target} || ${target} == "null" ]]; then

@@ -29,7 +29,6 @@
         };
         system.stateVersion = "25.11";
         thoughtfull = {
-          binaryCache.awsCredentialsFile = ./hydor/secrets/nix-cache-credentials.age;
           binaryCache.r2.credentialsFile = ./hydor/secrets/nix-cache-r2-credentials.age;
           claudeDesktop.enable = true;
           codexDesktop.enable = true;
