@@ -971,11 +971,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1796132965,
-        "narHash": "sha256-Hg1NY7qOQWQzpr04NuyHf9qvA+3iMR5JH1VoSR8dcnM=",
+        "lastModified": 1796214220,
+        "narHash": "sha256-nomzdygT+zgFVM1LPTvUATUEDpm5OYOZXN0Bb0Tpxr4=",
         "owner": "thoughtfull-systems",
         "repo": "Zibaldone",
-        "rev": "ba6065e2439c82ca2f7667312b73b2846985b67b",
+        "rev": "8bfe719d993df9e7b29ff7812bf453785f70bbba",
         "type": "github"
       },
       "original": {
