@@ -158,6 +158,15 @@ in
   options.thoughtfull.impermanence = {
     disko = {
       boot = {
+        existingDevice = mkOption {
+          default = null;
+          description = ''
+            Existing EFI system partition to mount at /boot. When set, encrypted.device must point
+            to an existing Linux partition. Clear any old filesystem or LUKS signature from that
+            Linux partition before the first format.
+          '';
+          type = types.nullOr types.str;
+        };
         mountOptions = mkOption {
           default = [ "umask=0077" ];
           type = types.listOf types.str;

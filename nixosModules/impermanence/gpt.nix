@@ -15,60 +15,74 @@ let
     snapshots
     swap
     ;
-in
-{
-  disko.devices.disk.main = mkIf enable {
+  useExistingPartitions = boot.existingDevice != null;
+  linuxContent = {
     content = {
-      partitions = {
-        ESP = {
-          content = {
-            format = "vfat";
-            mountOptions = boot.mountOptions;
-            mountpoint = "/boot";
-            type = "filesystem";
-          };
-          size = boot.size;
-          type = "EF00";
+      extraArgs = [ "-f" ];
+      subvolumes = {
+        "/nix" = {
+          inherit (nix) mountOptions;
+          mountpoint = "/nix";
         };
-        luks = {
-          content = {
-            content = {
-              extraArgs = [ "-f" ];
-              subvolumes = {
-                "/nix" = {
-                  mountOptions = nix.mountOptions;
-                  mountpoint = "/nix";
-                };
-                "/${persistentName}" = {
-                  mountOptions = persistent.mountOptions;
-                  mountpoint = persistent.mountPoint;
-                };
-                "/${root.name}" = {
-                  mountOptions = root.mountOptions;
-                  mountpoint = "/";
-                };
-                "/${snapshotsName}" = {
-                  mountOptions = snapshots.mountOptions;
-                  mountpoint = snapshots.mountPoint;
-                };
-                "/swap" = {
-                  mountpoint = "/.swapvol";
-                  swap.swapfile.size = swap.size;
-                };
-              };
-              type = "btrfs";
-            };
-            name = encryptedName;
-            passwordFile = "/tmp/luks-recovery-passphrase.txt";
-            settings.allowDiscards = true;
-            type = "luks";
-          };
-          size = "100%";
+        "/${persistentName}" = {
+          inherit (persistent) mountOptions;
+          mountpoint = persistent.mountPoint;
+        };
+        "/${root.name}" = {
+          inherit (root) mountOptions;
+          mountpoint = "/";
+        };
+        "/${snapshotsName}" = {
+          inherit (snapshots) mountOptions;
+          mountpoint = snapshots.mountPoint;
+        };
+        "/swap" = {
+          mountpoint = "/.swapvol";
+          swap.swapfile.size = swap.size;
         };
       };
-      type = "gpt";
+      type = "btrfs";
     };
-    device = encrypted.device;
-    type = "disk";
+    name = encryptedName;
+    passwordFile = "/tmp/luks-recovery-passphrase.txt";
+    settings.allowDiscards = true;
+    type = "luks";
+  };
+in
+{
+  disko.devices = mkIf enable {
+    disk.main = {
+      content =
+        if useExistingPartitions then
+          linuxContent
+        else
+          {
+            partitions = {
+              ESP = {
+                inherit (boot) size;
+                content = {
+                  inherit (boot) mountOptions;
+                  format = "vfat";
+                  mountpoint = "/boot";
+                  type = "filesystem";
+                };
+                type = "EF00";
+              };
+              luks = {
+                content = linuxContent;
+                size = "100%";
+              };
+            };
+            type = "gpt";
+          };
+      destroy = !useExistingPartitions;
+      inherit (encrypted) device;
+      type = "disk";
+    };
+    nodev."/boot" = mkIf useExistingPartitions {
+      inherit (boot) mountOptions;
+      device = boot.existingDevice;
+      fsType = "vfat";
+    };
   };
 }
