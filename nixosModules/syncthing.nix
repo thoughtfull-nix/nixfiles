@@ -62,6 +62,10 @@ in
           bennu.addresses = [
             "tcp://bennu.lan:22000"
           ];
+          electra.addresses = [
+            "tcp://electra.lan:22000"
+            "tcp://electra.local:22000"
+          ];
           gemariah.addresses = [
             "tcp://gemariah.lan:22000"
           ];
@@ -82,6 +86,7 @@ in
         folders = {
           archive = folderDefaults // {
             devices = [
+              "electra"
               "gemariah"
               "hydor"
               "naarah"
@@ -91,6 +96,7 @@ in
           };
           obsidian = folderDefaults // {
             devices = [
+              "electra"
               "gemariah"
               "hydor"
               "mira"
@@ -121,6 +127,7 @@ in
           };
           org = folderDefaults // {
             devices = [
+              "electra"
               "gemariah"
               "hydor"
               "mira"

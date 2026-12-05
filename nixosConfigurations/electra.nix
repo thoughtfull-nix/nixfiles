@@ -1,4 +1,7 @@
 { inputs, ... }:
+let
+  syncthingSecrets = "${inputs.kryptonix}/nixosModules/electra/secrets";
+in
 {
   modules = [
     inputs.nixos-hardware.nixosModules.lenovo-thinkpad-x13-intel
@@ -15,8 +18,16 @@
         services = {
           restic.thoughtfull.enable = false;
           syncthing = {
-            enable = false;
-            thoughtfull.passwordFile = ./electra/secrets/syncthing-passphrase.age;
+            settings.folders = {
+              archive.enable = true;
+              obsidian.enable = true;
+              org.enable = true;
+            };
+            thoughtfull = {
+              certFile = "${syncthingSecrets}/syncthing-cert.age";
+              keyFile = "${syncthingSecrets}/syncthing-key.age";
+              passwordFile = ./electra/secrets/syncthing-passphrase.age;
+            };
           };
         };
         system.stateVersion = "26.05";
