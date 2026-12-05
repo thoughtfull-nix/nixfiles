@@ -23,7 +23,7 @@ jobs:
           # once instead of once per host. Different architectures still run in
           # parallel on their own runners.
           - runner: ubuntu-24.04
-            hosts: aegle hydor
+            hosts: aegle electra hydor
           - runner: ubuntu-24.04-arm
             hosts: buna tislit
     runs-on: ${{ matrix.runner }}

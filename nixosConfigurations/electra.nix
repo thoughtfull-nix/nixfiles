@@ -32,6 +32,7 @@ in
         };
         system.stateVersion = "26.05";
         thoughtfull = {
+          binaryCache.r2.credentialsFile = ./electra/secrets/nix-cache-r2-credentials.age;
           dev.enable = true;
           graphical.enable = true;
           impermanence.disko = {
