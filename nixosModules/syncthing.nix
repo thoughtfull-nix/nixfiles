@@ -59,9 +59,6 @@ in
           aegle.addresses = [
             "tcp://aegle.lan:22000"
           ];
-          bennu.addresses = [
-            "tcp://bennu.lan:22000"
-          ];
           electra.addresses = [
             "tcp://electra.lan:22000"
             "tcp://electra.local:22000"
@@ -71,9 +68,6 @@ in
           ];
           mira.addresses = [
             "tcp://mira.lan:22000"
-          ];
-          naarah.addresses = [
-            "tcp://naarah.lan:22000"
           ];
           tislit.addresses = [
             "tcp://tislit.lan:22000"
@@ -85,7 +79,6 @@ in
             devices = [
               "electra"
               "hydor"
-              "naarah"
               "tislit"
             ];
             path = mkDefault "~/archive";
@@ -95,7 +88,6 @@ in
               "electra"
               "hydor"
               "mira"
-              "naarah"
               "tislit"
             ];
             ignorePatterns = [
@@ -110,7 +102,6 @@ in
           obsidian-work = folderDefaults // {
             devices = [
               "aegle"
-              "bennu"
               "electra"
               "hydor"
             ];
@@ -125,7 +116,6 @@ in
               "electra"
               "hydor"
               "mira"
-              "naarah"
               "tislit"
             ];
             ignorePatterns = [ "work" ];
@@ -134,7 +124,6 @@ in
           org-work = folderDefaults // {
             devices = [
               "aegle"
-              "bennu"
               "electra"
               "hydor"
             ];
