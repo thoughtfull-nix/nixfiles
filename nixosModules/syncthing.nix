@@ -116,6 +116,7 @@ in
             devices = [
               "aegle"
               "bennu"
+              "electra"
               "gemariah"
               "hydor"
             ];
@@ -141,6 +142,7 @@ in
             devices = [
               "aegle"
               "bennu"
+              "electra"
               "gemariah"
               "hydor"
             ];
