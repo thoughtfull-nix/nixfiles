@@ -66,9 +66,6 @@ in
             "tcp://electra.lan:22000"
             "tcp://electra.local:22000"
           ];
-          gemariah.addresses = [
-            "tcp://gemariah.lan:22000"
-          ];
           hydor.addresses = [
             "tcp://hydor.lan:22000"
           ];
@@ -87,7 +84,6 @@ in
           archive = folderDefaults // {
             devices = [
               "electra"
-              "gemariah"
               "hydor"
               "naarah"
               "tislit"
@@ -97,7 +93,6 @@ in
           obsidian = folderDefaults // {
             devices = [
               "electra"
-              "gemariah"
               "hydor"
               "mira"
               "naarah"
@@ -117,7 +112,6 @@ in
               "aegle"
               "bennu"
               "electra"
-              "gemariah"
               "hydor"
             ];
             ignorePatterns = [
@@ -129,7 +123,6 @@ in
           org = folderDefaults // {
             devices = [
               "electra"
-              "gemariah"
               "hydor"
               "mira"
               "naarah"
@@ -143,7 +136,6 @@ in
               "aegle"
               "bennu"
               "electra"
-              "gemariah"
               "hydor"
             ];
             path = mkDefault "~/org-work";
