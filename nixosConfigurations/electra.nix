@@ -42,7 +42,10 @@ in
           };
           laptop.enable = true;
           monitoring.enable = false;
-          programs.git.signing.enable = true;
+          programs = {
+            git.signing.enable = true;
+            zibaldone.enable = true;
+          };
           user = {
             hashedPasswordFile = ./electra/secrets/hashed-user-passphrase.age;
             name = "technosophist";
