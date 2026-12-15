@@ -135,9 +135,9 @@ in
     config.allowUnfree = mkDefault true;
     overlays = [
       inputs.claude-desktop.overlays.default
+      inputs.commonplace.overlays.default
       inputs.devenv.overlays.default
       inputs.llm-agents.overlays.shared-nixpkgs
-      inputs.vibes.overlays.default
       inputs.zibaldone.overlays.default
       self.overlays.emacs
       self.overlays.thoughtfull

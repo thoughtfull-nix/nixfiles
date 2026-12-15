@@ -61,22 +61,24 @@ jobs:
           set -euo pipefail
           read -ra hosts <<<"${{ matrix.hosts }}"
           build_systems() {
-            local host host_config cache_zibaldone
+            local host host_config app cache_app
             local -a installables=()
             for host in "${hosts[@]}"; do
               host_config=".#nixosConfigurations.$host"
               installables+=("$host_config.config.system.build.toplevel")
-              if ! cache_zibaldone=$(nix eval --json "$host_config" --apply '
-                host: (host.config.thoughtfull.programs.zibaldone.enable or false)
-                  && (host.pkgs.zibaldone.cargoArtifacts or null) != null
-              '); then
-                printf 'Failed to evaluate Zibaldone build inputs for %s\n' "$host" >&2
-                return 1
-              fi
-              # Cache the compiled Rust dependencies separately from the system closure.
-              if [[ $cache_zibaldone == true ]]; then
-                installables+=("$host_config.pkgs.zibaldone.cargoArtifacts")
-              fi
+              for app in commonplace zibaldone; do
+                if ! cache_app=$(nix eval --json "$host_config" --apply "
+                  host: (host.config.thoughtfull.programs.$app.enable or false)
+                    && (host.pkgs.$app.cargoArtifacts or null) != null
+                "); then
+                  printf 'Failed to evaluate %s build inputs for %s\n' "$app" "$host" >&2
+                  return 1
+                fi
+                # Cache the compiled Rust dependencies separately from the system closure.
+                if [[ $cache_app == true ]]; then
+                  installables+=("$host_config.pkgs.$app.cargoArtifacts")
+                fi
+              done
             done
             # Build all hosts of this architecture together to reuse shared derivations.
             nix build --no-link --print-out-paths "${installables[@]}"

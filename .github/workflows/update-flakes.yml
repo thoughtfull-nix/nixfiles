@@ -1,13 +1,16 @@
 ---
-name: Update vibes
+name: Update flakes
 on:
+  schedule:
+    # Daily 10:00 UTC: well after build-and-push's 02:00 UTC cron (so today's
+    # build isn't affected) and ~16h before tomorrow's, giving Hydra time to
+    # build and cache the newly pinned revision before it's actually used.
+    - cron: "0 10 * * *"
   workflow_dispatch:
 permissions:
-  actions: write
   contents: write
 jobs:
   update:
-    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-24.04
     steps:
       - name: Checkout repository
@@ -18,22 +21,18 @@ jobs:
           extra-conf: |
             access-tokens = github.com=${{ secrets.KRYPTONIX_ACCESS_TOKEN }}
             experimental-features = nix-command flakes
-      - name: Update vibes input
-        run: nix flake update vibes
-      - name: Commit, push, and build if changed
-        env:
-          GH_TOKEN: ${{ github.token }}
+      - name: Update inputs
+        run: nix flake update nixpkgs commonplace claude-desktop codex-desktop
+      - name: Commit and push if changed
         run: |
           set -euo pipefail
           if git diff --quiet -- flake.lock; then
-            echo "vibes unchanged; nothing to commit"
+            echo "inputs unchanged; nothing to commit"
             exit 0
           fi
           git config user.name "github-actions[bot]"
           git config user.email \
             "41898282+github-actions[bot]@users.noreply.github.com"
           git add flake.lock
-          git commit -m "Update vibes"
+          git commit -m "Update flakes"
           git push
-          # Pushes made with GITHUB_TOKEN don't trigger push workflows.
-          gh workflow run build-and-push.yml --ref main

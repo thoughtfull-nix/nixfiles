@@ -16,6 +16,10 @@
     agenix.url = "github:ryantm/agenix";
     claude-desktop.url = "github:aaddrick/claude-desktop-debian";
     codex-desktop.url = "github:ilysenko/codex-desktop-linux";
+    commonplace = {
+      inputs.nixpkgs.follows = "nixpkgs";
+      url = "github:thoughtfull-systems/commonplace";
+    };
     devenv.url = "github:cachix/devenv/latest";
     disko.url = "github:nix-community/disko";
     flake-utils.url = "github:numtide/flake-utils";
@@ -30,10 +34,6 @@
     systems.url = "github:nix-systems/default";
     treefmt-nix.url = "github:numtide/treefmt-nix";
     unstable.url = "github:NixOS/nixpkgs/nixos-unstable";
-    vibes = {
-      inputs.nixpkgs.follows = "nixpkgs";
-      url = "github:thoughtfull-systems/vibes";
-    };
     zibaldone = {
       inputs.nixpkgs.follows = "nixpkgs";
       url = "github:thoughtfull-systems/Zibaldone";

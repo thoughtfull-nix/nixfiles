@@ -1,6 +1,6 @@
 # Lightweight nix eval check (not a nixosTest/VM boot) for commonplace.nix:
 # the package is installed, its library persisted, it handles commonplace:
-# links, and sway binds a capture key when enabled.
+# links, and sway binds a quick capture key when enabled.
 { self, nixpkgs, ... }:
 let
   inherit (nixpkgs) lib;
@@ -10,7 +10,7 @@ let
     { lib, ... }:
     {
       options.thoughtfull.impermanence.user.directories = lib.mkOption {
-        type = lib.types.listOf lib.types.str;
+        type = lib.types.listOf lib.types.anything;
         default = [ ];
       };
     };
@@ -21,7 +21,7 @@ let
       system = nixpkgs.stdenv.hostPlatform.system;
       lib = self.lib;
       modules = [
-        { nixpkgs.overlays = [ self.inputs.vibes.overlays.default ]; }
+        { nixpkgs.overlays = [ self.inputs.commonplace.overlays.default ]; }
         ../nixosModules/commonplace.nix
         impermanenceStub
         extraModule
@@ -35,6 +35,7 @@ let
     thoughtfull.programs.commonplace.enable = true;
   };
   swayConf = eval: eval.config.environment.etc."sway/config.d/commonplace.conf" or null;
+  userDirs = enabled.config.thoughtfull.impermanence.user.directories;
   hasCommonplace =
     eval: lib.any (p: (p.pname or "") == "commonplace") eval.config.environment.systemPackages;
 
@@ -44,29 +45,32 @@ let
       ok = hasCommonplace enabled;
     }
     {
-      name = "enabled: commonplace library is persisted";
-      ok = lib.elem ".local/share/commonplace" enabled.config.thoughtfull.impermanence.user.directories;
+      name = "enabled: commonplace library is persisted private (0700)";
+      ok = lib.elem {
+        directory = ".local/share/commonplace-next";
+        mode = "0700";
+      } userDirs;
+    }
+    {
+      name = "enabled: old commonplace library is still persisted";
+      ok = lib.elem ".local/share/commonplace" userDirs;
     }
     {
       name = "enabled: commonplace handles commonplace: links";
       ok =
         enabled.config.xdg.mime.defaultApplications."x-scheme-handler/commonplace" or null
-        == "systems.thoughtfull.Commonplace.desktop";
+        == "systems.thoughtfull.CommonplaceNext.desktop";
     }
     {
-      name = "enabled with sway: $mod+c then m or a captures a memo or action in a floating window";
+      name = "enabled with sway: $mod+c opens quick capture in a floating window";
       ok =
-        let
-          conf = builtins.readFile (swayConf withSway).source;
-        in
         swayConf withSway != null
-        && lib.hasInfix ''set $capture "capture: (m)emo (a)ction"'' conf
-        && lib.hasInfix "bindsym m exec commonplace capture memo; mode \"default\"" conf
-        && lib.hasInfix "bindsym a exec commonplace capture action; mode \"default\"" conf
-        && lib.hasInfix "bindsym Escape mode \"default\"" conf
-        && lib.hasInfix "bindsym $mod+c mode $capture" conf
-        && !lib.hasInfix "$mod+n" conf
-        && lib.hasInfix ''for_window [app_id="systems.thoughtfull.Commonplace" title="^Quick capture$"] floating enable'' conf;
+        &&
+          lib.splitString "\n" (builtins.readFile (swayConf withSway).source) == [
+            "bindsym $mod+c exec commonplace capture"
+            ''for_window [app_id="systems.thoughtfull.CommonplaceNext" title="^Quick capture$"] floating enable''
+            ""
+          ];
     }
     {
       name = "enabled without sway: no sway config";

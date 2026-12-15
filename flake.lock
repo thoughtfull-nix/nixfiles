@@ -118,7 +118,43 @@
         "type": "github"
       }
     },
+    "commonplace": {
+      "inputs": {
+        "crane": "crane",
+        "nixpkgs": [
+          "nixpkgs"
+        ]
+      },
+      "locked": {
+        "lastModified": 1797338155,
+        "narHash": "sha256-8IuXSW6qA8vfvBjVtJPIsl5VDYRMpr43c9sv89L6aIA=",
+        "owner": "thoughtfull-systems",
+        "repo": "commonplace",
+        "rev": "c11f37367b911a8d97c2f3c5c0c93a588d2b84f7",
+        "type": "github"
+      },
+      "original": {
+        "owner": "thoughtfull-systems",
+        "repo": "commonplace",
+        "type": "github"
+      }
+    },
     "crane": {
+      "locked": {
+        "lastModified": 1793669695,
+        "narHash": "sha256-9EtV4I6Ohw0tjidL31TMOKHhW/QGVG8NuGiemzIaNCs=",
+        "owner": "ipetkov",
+        "repo": "crane",
+        "rev": "788369ed71ed9d84ef72cb056e4d920050d5b32c",
+        "type": "github"
+      },
+      "original": {
+        "owner": "ipetkov",
+        "repo": "crane",
+        "type": "github"
+      }
+    },
+    "crane_2": {
       "locked": {
         "lastModified": 1793669695,
         "narHash": "sha256-9EtV4I6Ohw0tjidL31TMOKHhW/QGVG8NuGiemzIaNCs=",
@@ -764,6 +800,7 @@
         "agenix": "agenix",
         "claude-desktop": "claude-desktop",
         "codex-desktop": "codex-desktop",
+        "commonplace": "commonplace",
         "devenv": "devenv",
         "disko": "disko",
         "flake-utils": "flake-utils_2",
@@ -775,7 +812,6 @@
         "systems": "systems_4",
         "treefmt-nix": "treefmt-nix_2",
         "unstable": "unstable",
-        "vibes": "vibes",
         "zibaldone": "zibaldone"
       }
     },
@@ -916,29 +952,9 @@
         "type": "github"
       }
     },
-    "vibes": {
-      "inputs": {
-        "nixpkgs": [
-          "nixpkgs"
-        ]
-      },
-      "locked": {
-        "lastModified": 1793355714,
-        "narHash": "sha256-xWvjw8IbdQLb2J33q+YAHQFF+Vajx6ohaIfRotiolsY=",
-        "owner": "thoughtfull-systems",
-        "repo": "vibes",
-        "rev": "8810d716f543e6f8d6e88735da4d06fc1a1f5ee0",
-        "type": "github"
-      },
-      "original": {
-        "owner": "thoughtfull-systems",
-        "repo": "vibes",
-        "type": "github"
-      }
-    },
     "zibaldone": {
       "inputs": {
-        "crane": "crane",
+        "crane": "crane_2",
         "nixpkgs": [
           "nixpkgs"
         ]

@@ -104,7 +104,7 @@ material.
 3. Each matrix job builds
    `.#nixosConfigurations.<host>.config.system.build.toplevel` against
    whatever `nixpkgs` revision `flake.lock` currently pins (see
-   `update-nixpkgs.yml` below for how that revision advances).
+   `update-flakes.yml` below for how that revision advances).
 4. The build step downloads existing paths from the configured substituters.
    Nix tries `cache.nixos.org` (priority 40) before R2 (priority 50).
 5. `push-to-cache.bash` stages signed NARs and narinfos for paths missing
@@ -126,7 +126,7 @@ material.
 
 | Input | Source of fresh-ness |
 |---|---|
-| `nixpkgs` | `update-nixpkgs.yml` runs `nix flake update nixpkgs` daily at 10:00 UTC and pushes the bumped `flake.lock` directly to `main` if it changed. |
+| `nixpkgs`, `commonplace`, `claude-desktop`, `codex-desktop` | `update-flakes.yml` runs `nix flake update` on these inputs daily at 10:00 UTC and pushes the bumped `flake.lock` directly to `main` if it changed. |
 | `nixfiles` (this repo) | `actions/checkout@v4` always reads the current tip of `main`. |
 | `kryptonix`, `agenix`, `disko`, `impermanence`, `nixos-hardware`, `flake-utils`, `systems`, `devenv`, `unstable` | Pinned by `flake.lock`. Only update via a PR that runs `nix flake update <input>`. |
 
@@ -154,7 +154,7 @@ above is in place: pinning via `flake.lock`, bumped once a day, means
 ordinary pushes throughout the day reuse the same already-resolved
 revision instead of re-resolving on every run.
 
-`update-nixpkgs.yml` pushes using the default `GITHUB_TOKEN`, whose
+`update-flakes.yml` pushes using the default `GITHUB_TOKEN`, whose
 commits don't trigger other workflows' `push` triggers (a GitHub Actions
 anti-recursion rule), so the bump itself doesn't kick off an immediate
 `build-and-push.yml`/`flake-check.yml` run. That's fine: `build-and-push.yml`'s
