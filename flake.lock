@@ -126,11 +126,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798197293,
-        "narHash": "sha256-MoJ2oWgLzjqSjZYfDm+cfC98AXfKJ4oqSbtNT8/YCxs=",
+        "lastModified": 1798324876,
+        "narHash": "sha256-1GRLzTMf3+OUuV2Gqngo6h8gapocC5NH571JVwbUxII=",
         "owner": "thoughtfull-systems",
         "repo": "commonplace",
-        "rev": "8f31e383cdc7618586262ae6e9e3513b584f028c",
+        "rev": "7ac97b9f5df935fc5e05911a851c32812874ed8f",
         "type": "github"
       },
       "original": {
