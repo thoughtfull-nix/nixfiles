@@ -105,11 +105,11 @@
         "nixpkgs": "nixpkgs_3"
       },
       "locked": {
-        "lastModified": 1798739213,
-        "narHash": "sha256-HS2fYQ9yxKielO27MqcKtZYKeqCbUmjgdody4EEJaIU=",
+        "lastModified": 1798848293,
+        "narHash": "sha256-020lW5VPBOqcO7zBdmk4kGQ/iGjBJ+mrdEmKE9uohqo=",
         "owner": "ilysenko",
         "repo": "codex-desktop-linux",
-        "rev": "4567ac01a174f6fb91d569cebfb049f1a300b77d",
+        "rev": "06ea69dd27ec85f83bacc4326aa56c0a36fdca43",
         "type": "github"
       },
       "original": {
@@ -126,11 +126,11 @@
         ]
       },
       "locked": {
-        "lastModified": 1798833497,
-        "narHash": "sha256-xVzqbU5hNw2ifxV9JaEJknL29YfxWn9pKS5y4vMAaR4=",
+        "lastModified": 1798852680,
+        "narHash": "sha256-KeFil8U9TMH2LoVBzB6HrIVd3y5RlgcXuJh0pUGQmxk=",
         "owner": "thoughtfull-systems",
         "repo": "commonplace",
-        "rev": "54b65183d744d620307d28d32f299a86ae5f95b3",
+        "rev": "4a34475bef40c46bdb09398a641f1cd75f4b03b7",
         "type": "github"
       },
       "original": {
